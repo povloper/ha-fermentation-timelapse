@@ -1,0 +1,28 @@
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-p no:respx"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff.lint]
+ignore = ["BLE001"]
+
+[project]
+name = "ha-fermentation-timelapse"
+version = "0.2.0"
+description = "Home Assistant fermentation process timelapse integration"
+requires-python = ">=3.14.2"
+dependencies = [
+    "imageio-ffmpeg==0.8.1",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest-homeassistant==2026.11.3",
+    "pyturbojpeg==2.6.1",
+    "ruff>=0.17",
+]

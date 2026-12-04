@@ -1,0 +1,23 @@
+start: {name: Start session, fields: {entry_id: {required: true, selector: {text: {}}}, name: {selector: {text: {}}}}}
+finish: {name: Finish session, fields: {entry_id: {required: true, selector: {text: {}}}}}
+pause: {name: Pause session, fields: {entry_id: {required: true, selector: {text: {}}}}}
+resume: {name: Resume session, fields: {entry_id: {required: true, selector: {text: {}}}}}
+capture: {name: Capture frame, fields: {entry_id: {required: true, selector: {text: {}}}}}
+preview_capture: {name: Capture preview (not saved), fields: {entry_id: {required: true, selector: {text: {}}}}}
+generate_video:
+  name: Generate video
+  fields:
+    entry_id: {required: true, selector: {text: {}}}
+    session_id: {selector: {text: {}}}
+    fps: {selector: {number: {min: 1, max: 60}}}
+    resolution: {selector: {text: {}}}
+    quality: {selector: {number: {min: 0, max: 51}}}
+    overlay_date: {selector: {boolean: {}}}
+    overlay_elapsed: {selector: {boolean: {}}}
+    overlay_temperature: {selector: {boolean: {}}}
+    overlay_humidity: {selector: {boolean: {}}}
+    overlay_position: {selector: {select: {options: [top_left, top_right, bottom_left, bottom_right]}}}
+    overlay_size: {selector: {number: {min: 12, max: 72}}}
+    overlay_color: {selector: {text: {}}}
+    rotation_degrees: {selector: {number: {min: 0, max: 359}}}
+    preview: {selector: {boolean: {}}}

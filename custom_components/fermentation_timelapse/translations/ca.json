@@ -1,0 +1,174 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fermentation Timelapse",
+        "description": "Configura una càmera de fermentació",
+        "data": {
+          "name": "Nom de la fermentadora",
+          "camera": "Càmera",
+          "capture_method": "Mètode de captura",
+          "temperature": "Sensor de temperatura",
+          "humidity": "Sensor d'humitat",
+          "battery": "Sensor de bateria",
+          "wifi": "Sensor Wi-Fi",
+          "interval": "Interval de captura (segons)",
+          "fps": "FPS del vídeo",
+          "storage": "Directori d'emmagatzematge",
+          "retry_count": "Reintents",
+          "retry_delay": "Espera entre reintents (segons)",
+          "min_free_mb": "Espai lliure mínim (MB)",
+          "retention_days": "Dies de retenció (0 desactiva)",
+          "max_storage_mb": "Emmagatzematge màxim de sessions (MB, 0 desactiva)",
+          "light": "Llum d’il·luminació",
+          "light_wait": "Espera després d’encendre la llum (segons)",
+          "custom_action": "Acció personalitzada de captura (domini.servei)",
+          "custom_action_data": "Dades de l’acció personalitzada (JSON)",
+          "log_level": "Nivell de registre",
+          "capture_timeout": "Temps límit de captura (segons)",
+          "freshness_timeout": "Espera màxima per a una imatge nova (segons)",
+          "log_max_mb": "Mida màxima de cada fitxer de log (MB)",
+          "log_backups": "Còpies comprimides de logs que es conserven",
+          "log_retention_days": "Dies de retenció dels logs (0 desactiva)",
+          "additional_sensors": "Altres sensors per registrar i representar"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Ja està configurat"
+    },
+    "error": {
+      "invalid_name": "Escriu un nom per a la fermentadora.",
+      "invalid_action": "Escriu una acció amb el format domini.servei.",
+      "invalid_action_data": "Les dades de l’acció han de ser un objecte JSON.",
+      "invalid_video_settings": "Revisa la configuració del vídeo i dels textos."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcions de Fermentation Timelapse",
+        "data": {
+          "name": "Nom de la fermentadora",
+          "camera": "Càmera",
+          "capture_method": "Mètode de captura",
+          "temperature": "Sensor de temperatura",
+          "humidity": "Sensor d'humitat",
+          "battery": "Sensor de bateria",
+          "wifi": "Sensor Wi-Fi",
+          "interval": "Interval de captura (segons)",
+          "fps": "FPS del vídeo",
+          "storage": "Directori d'emmagatzematge",
+          "retry_count": "Reintents",
+          "retry_delay": "Espera entre reintents (segons)",
+          "min_free_mb": "Espai lliure mínim (MB)",
+          "retention_days": "Dies de retenció (0 desactiva)",
+          "max_storage_mb": "Emmagatzematge màxim de sessions (MB, 0 desactiva)",
+          "light": "Llum d’il·luminació",
+          "light_wait": "Espera després d’encendre la llum (segons)",
+          "custom_action": "Acció personalitzada de captura (domini.servei)",
+          "custom_action_data": "Dades de l’acció personalitzada (JSON)",
+          "log_level": "Nivell de registre",
+          "capture_timeout": "Temps límit de captura (segons)",
+          "freshness_timeout": "Espera màxima per a una imatge nova (segons)",
+          "log_max_mb": "Mida màxima de cada fitxer de log (MB)",
+          "log_backups": "Còpies comprimides de logs que es conserven",
+          "log_retention_days": "Dies de retenció dels logs (0 desactiva)",
+          "video_resolution": "Resolució predeterminada del vídeo",
+          "video_quality": "Qualitat H.264 predeterminada (CRF)",
+          "overlay_date": "Mostra l'hora de captura (HH:MM, en una cantonada)",
+          "overlay_elapsed": "Mostra el temps de fermentació transcorregut",
+          "overlay_temperature": "Mostra la temperatura disponible",
+          "overlay_humidity": "Mostra la humitat disponible",
+          "overlay_position": "Posició del text",
+          "overlay_size": "Mida del text",
+          "overlay_color": "Color del text",
+          "additional_sensors": "Altres sensors per registrar i representar",
+          "rotation_degrees": "Rotació de la imatge en graus"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Escriu un nom per a la fermentadora.",
+      "invalid_action": "Escriu una acció amb el format domini.servei.",
+      "invalid_action_data": "Les dades de l’acció han de ser un objecte JSON.",
+      "invalid_video_settings": "Revisa la configuració del vídeo i dels textos."
+    }
+  },
+  "entity": {
+    "switch": {
+      "session": {
+        "name": "Timelapse"
+      }
+    },
+    "number": {
+      "interval": {
+        "name": "Interval de captura"
+      },
+      "fps": {
+        "name": "FPS del vídeo"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Estat"
+      },
+      "count": {
+        "name": "Fotogrames"
+      },
+      "last": {
+        "name": "Última captura"
+      },
+      "duration": {
+        "name": "Durada"
+      },
+      "next": {
+        "name": "Pròxima captura"
+      },
+      "temperature": {
+        "name": "Temperatura"
+      },
+      "humidity": {
+        "name": "Humitat"
+      },
+      "battery": {
+        "name": "Bateria"
+      },
+      "wifi": {
+        "name": "Senyal Wi-Fi"
+      },
+      "video": {
+        "name": "Generació del vídeo"
+      },
+      "video_progress": {
+        "name": "Progrés del vídeo"
+      },
+      "interval": {
+        "name": "Interval de captura"
+      },
+      "fps": {
+        "name": "FPS del vídeo"
+      },
+      "rotation": {
+        "name": "Rotació de la imatge"
+      },
+      "capture_method": {
+        "name": "Mètode de captura"
+      },
+      "camera_entity": {
+        "name": "Entitat de càmera"
+      },
+      "storage_path": {
+        "name": "Directori d’emmagatzematge"
+      }
+    },
+    "button": {
+      "capture": {
+        "name": "Captura ara"
+      },
+      "regenerate": {
+        "name": "Regenera el vídeo"
+      }
+    }
+  }
+}

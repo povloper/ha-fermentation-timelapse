@@ -1,0 +1,168 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fermentation Timelapse",
+        "description": "Configure a fermentation camera",
+        "data": {
+          "name": "Fermenter name",
+          "camera": "Camera",
+          "capture_method": "Capture method",
+          "temperature": "Temperature sensor",
+          "humidity": "Humidity sensor",
+          "battery": "Battery sensor",
+          "wifi": "Wi-Fi sensor",
+          "interval": "Capture interval (seconds)",
+          "fps": "Video FPS",
+          "storage": "Storage directory",
+          "retry_count": "Retries",
+          "retry_delay": "Retry delay (seconds)",
+          "min_free_mb": "Minimum free space (MB)",
+          "retention_days": "Session retention days (0 disables)",
+          "max_storage_mb": "Maximum session storage (MB, 0 disables)",
+          "light": "Capture light",
+          "light_wait": "Delay after lighting (seconds)",
+          "custom_action": "Custom capture action (domain.service)",
+          "custom_action_data": "Custom action data (JSON)",
+          "log_level": "Logging level",
+          "capture_timeout": "Capture timeout (seconds)",
+          "freshness_timeout": "Maximum wait for a fresh camera image (seconds)",
+          "log_max_mb": "Maximum size per log file (MB)",
+          "log_backups": "Compressed log backups to keep",
+          "log_retention_days": "Log retention days (0 disables)",
+          "additional_sensors": "Additional sensors to record and graph"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Already configured"
+    },
+    "error": {
+      "invalid_name": "Enter a fermenter name.",
+      "invalid_action": "Enter a capture action as domain.service.",
+      "invalid_action_data": "Custom action data must be a JSON object.",
+      "invalid_video_settings": "Check the video and overlay settings."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fermentation Timelapse options",
+        "data": {
+          "name": "Fermenter name",
+          "camera": "Camera",
+          "capture_method": "Capture method",
+          "temperature": "Temperature sensor",
+          "humidity": "Humidity sensor",
+          "battery": "Battery sensor",
+          "wifi": "Wi-Fi sensor",
+          "interval": "Capture interval (seconds)",
+          "fps": "Video FPS",
+          "storage": "Storage directory",
+          "retry_count": "Retries",
+          "retry_delay": "Retry delay (seconds)",
+          "min_free_mb": "Minimum free space (MB)",
+          "retention_days": "Session retention days (0 disables)",
+          "max_storage_mb": "Maximum session storage (MB, 0 disables)",
+          "light": "Capture light",
+          "light_wait": "Delay after lighting (seconds)",
+          "custom_action": "Custom capture action (domain.service)",
+          "custom_action_data": "Custom action data (JSON)",
+          "log_level": "Logging level",
+          "capture_timeout": "Capture timeout (seconds)",
+          "freshness_timeout": "Maximum wait for a fresh camera image (seconds)",
+          "log_max_mb": "Maximum size per log file (MB)",
+          "log_backups": "Compressed log backups to keep",
+          "log_retention_days": "Log retention days (0 disables)",
+          "video_resolution": "Default output resolution",
+          "video_quality": "Default H.264 quality (CRF)",
+          "overlay_date": "Show capture time (HH:MM, in a corner)",
+          "overlay_elapsed": "Show elapsed fermentation time",
+          "overlay_temperature": "Show temperature when available",
+          "overlay_humidity": "Show humidity when available",
+          "overlay_position": "Overlay position",
+          "overlay_size": "Overlay text size",
+          "overlay_color": "Overlay text color",
+          "additional_sensors": "Additional sensors to record and graph",
+          "rotation_degrees": "Image rotation in degrees"
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "session": {
+        "name": "Timelapse"
+      }
+    },
+    "number": {
+      "interval": {
+        "name": "Capture interval"
+      },
+      "fps": {
+        "name": "Video FPS"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Status"
+      },
+      "count": {
+        "name": "Frames"
+      },
+      "last": {
+        "name": "Last capture"
+      },
+      "duration": {
+        "name": "Duration"
+      },
+      "next": {
+        "name": "Next capture"
+      },
+      "temperature": {
+        "name": "Temperature"
+      },
+      "humidity": {
+        "name": "Humidity"
+      },
+      "battery": {
+        "name": "Battery"
+      },
+      "wifi": {
+        "name": "Wi-Fi signal"
+      },
+      "video": {
+        "name": "Video generation"
+      },
+      "video_progress": {
+        "name": "Video progress"
+      },
+      "interval": {
+        "name": "Capture interval"
+      },
+      "fps": {
+        "name": "Video FPS"
+      },
+      "rotation": {
+        "name": "Image rotation"
+      },
+      "capture_method": {
+        "name": "Capture method"
+      },
+      "camera_entity": {
+        "name": "Camera entity"
+      },
+      "storage_path": {
+        "name": "Storage path"
+      }
+    },
+    "button": {
+      "capture": {
+        "name": "Capture now"
+      },
+      "regenerate": {
+        "name": "Regenerate video"
+      }
+    }
+  }
+}

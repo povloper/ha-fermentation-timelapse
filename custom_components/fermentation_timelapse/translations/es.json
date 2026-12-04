@@ -1,0 +1,174 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fermentation Timelapse",
+        "description": "Configura una cámara de fermentación",
+        "data": {
+          "name": "Nombre de la fermentadora",
+          "camera": "Cámara",
+          "capture_method": "Método de captura",
+          "temperature": "Sensor de temperatura",
+          "humidity": "Sensor de humedad",
+          "battery": "Sensor de batería",
+          "wifi": "Sensor Wi-Fi",
+          "interval": "Intervalo de captura (segundos)",
+          "fps": "FPS del vídeo",
+          "storage": "Directorio de almacenamiento",
+          "retry_count": "Reintentos",
+          "retry_delay": "Espera entre reintentos (segundos)",
+          "min_free_mb": "Espacio libre mínimo (MB)",
+          "retention_days": "Días de retención (0 desactiva)",
+          "max_storage_mb": "Almacenamiento máximo de sesiones (MB, 0 desactiva)",
+          "light": "Luz de captura",
+          "light_wait": "Espera tras encender la luz (segundos)",
+          "custom_action": "Acción de captura personalizada (dominio.servicio)",
+          "custom_action_data": "Datos de la acción personalizada (JSON)",
+          "log_level": "Nivel de registro",
+          "capture_timeout": "Tiempo límite de captura (segundos)",
+          "freshness_timeout": "Espera máxima para una imagen nueva (segundos)",
+          "log_max_mb": "Tamaño máximo de cada archivo de registro (MB)",
+          "log_backups": "Copias comprimidas de registros que se conservan",
+          "log_retention_days": "Días de retención de registros (0 desactiva)",
+          "additional_sensors": "Otros sensores para registrar y representar"
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "Ya está configurado"
+    },
+    "error": {
+      "invalid_name": "Introduce un nombre para la fermentadora.",
+      "invalid_action": "Introduce una acción con el formato dominio.servicio.",
+      "invalid_action_data": "Los datos de la acción deben ser un objeto JSON.",
+      "invalid_video_settings": "Revisa la configuración del vídeo y de los textos."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opciones de Fermentation Timelapse",
+        "data": {
+          "name": "Nombre de la fermentadora",
+          "camera": "Cámara",
+          "capture_method": "Método de captura",
+          "temperature": "Sensor de temperatura",
+          "humidity": "Sensor de humedad",
+          "battery": "Sensor de batería",
+          "wifi": "Sensor Wi-Fi",
+          "interval": "Intervalo de captura (segundos)",
+          "fps": "FPS del vídeo",
+          "storage": "Directorio de almacenamiento",
+          "retry_count": "Reintentos",
+          "retry_delay": "Espera entre reintentos (segundos)",
+          "min_free_mb": "Espacio libre mínimo (MB)",
+          "retention_days": "Días de retención (0 desactiva)",
+          "max_storage_mb": "Almacenamiento máximo de sesiones (MB, 0 desactiva)",
+          "light": "Luz de captura",
+          "light_wait": "Espera tras encender la luz (segundos)",
+          "custom_action": "Acción de captura personalizada (dominio.servicio)",
+          "custom_action_data": "Datos de la acción personalizada (JSON)",
+          "log_level": "Nivel de registro",
+          "capture_timeout": "Tiempo límite de captura (segundos)",
+          "freshness_timeout": "Espera máxima para una imagen nueva (segundos)",
+          "log_max_mb": "Tamaño máximo de cada archivo de registro (MB)",
+          "log_backups": "Copias comprimidas de registros que se conservan",
+          "log_retention_days": "Días de retención de registros (0 desactiva)",
+          "video_resolution": "Resolución predeterminada del vídeo",
+          "video_quality": "Calidad H.264 predeterminada (CRF)",
+          "overlay_date": "Mostrar la hora de captura (HH:MM, en una esquina)",
+          "overlay_elapsed": "Mostrar el tiempo de fermentación transcurrido",
+          "overlay_temperature": "Mostrar la temperatura disponible",
+          "overlay_humidity": "Mostrar la humedad disponible",
+          "overlay_position": "Posición del texto",
+          "overlay_size": "Tamaño del texto",
+          "overlay_color": "Color del texto",
+          "additional_sensors": "Otros sensores para registrar y representar",
+          "rotation_degrees": "Rotación de la imagen en grados"
+        }
+      }
+    },
+    "error": {
+      "invalid_name": "Introduce un nombre para la fermentadora.",
+      "invalid_action": "Introduce una acción con el formato dominio.servicio.",
+      "invalid_action_data": "Los datos de la acción deben ser un objeto JSON.",
+      "invalid_video_settings": "Revisa la configuración del vídeo y de los textos."
+    }
+  },
+  "entity": {
+    "switch": {
+      "session": {
+        "name": "Timelapse"
+      }
+    },
+    "number": {
+      "interval": {
+        "name": "Intervalo de captura"
+      },
+      "fps": {
+        "name": "FPS del vídeo"
+      }
+    },
+    "sensor": {
+      "status": {
+        "name": "Estado"
+      },
+      "count": {
+        "name": "Fotogramas"
+      },
+      "last": {
+        "name": "Última captura"
+      },
+      "duration": {
+        "name": "Duración"
+      },
+      "next": {
+        "name": "Próxima captura"
+      },
+      "temperature": {
+        "name": "Temperatura"
+      },
+      "humidity": {
+        "name": "Humedad"
+      },
+      "battery": {
+        "name": "Batería"
+      },
+      "wifi": {
+        "name": "Señal Wi-Fi"
+      },
+      "video": {
+        "name": "Generación del vídeo"
+      },
+      "video_progress": {
+        "name": "Progreso del vídeo"
+      },
+      "interval": {
+        "name": "Intervalo de captura"
+      },
+      "fps": {
+        "name": "FPS del vídeo"
+      },
+      "rotation": {
+        "name": "Rotación de la imagen"
+      },
+      "capture_method": {
+        "name": "Método de captura"
+      },
+      "camera_entity": {
+        "name": "Entidad de cámara"
+      },
+      "storage_path": {
+        "name": "Directorio de almacenamiento"
+      }
+    },
+    "button": {
+      "capture": {
+        "name": "Capturar ahora"
+      },
+      "regenerate": {
+        "name": "Regenerar vídeo"
+      }
+    }
+  }
+}

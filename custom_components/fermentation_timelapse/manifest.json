@@ -1,0 +1,19 @@
+{
+  "domain": "fermentation_timelapse",
+  "name": "Fermentation Timelapse",
+  "codeowners": [
+    "@povloper"
+  ],
+  "config_flow": true,
+  "dependencies": [
+    "camera",
+    "http"
+  ],
+  "documentation": "https://github.com/povloper/ha-fermentation-timelapse",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/povloper/ha-fermentation-timelapse/issues",
+  "requirements": [
+    "imageio-ffmpeg==0.8.1"
+  ],
+  "version": "0.2.14"
+}
