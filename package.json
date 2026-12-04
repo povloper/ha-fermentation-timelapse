@@ -6,7 +6,11 @@
     "build": "esbuild frontend/src/panel.ts --bundle --format=esm --target=es2022 --outfile=custom_components/fermentation_timelapse/www/fermentation-timelapse.js",
     "check": "tsc --noEmit",
     "test": "npm run build && node --test tests/frontend*.test.mjs",
-    "package": "npm run build && node scripts/package.mjs"
+    "package": "npm run build && node scripts/package.mjs",
+    "web:build": "npm --prefix webapp/frontend run build",
+    "web:check": "npm --prefix webapp/frontend run check",
+    "web:test": "python -m pytest -c webapp/backend/pytest.ini -q webapp/backend/test_main.py",
+    "web:lint": "python -m ruff check webapp/backend"
   },
   "author": "",
   "devDependencies": {

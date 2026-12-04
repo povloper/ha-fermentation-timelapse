@@ -1,0 +1,8 @@
+.git
+.github
+node_modules
+webapp/frontend/node_modules
+.venv
+__pycache__
+tests
+ha-fermentation-timelapse.zip
