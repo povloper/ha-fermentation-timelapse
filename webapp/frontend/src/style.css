@@ -99,3 +99,23 @@ body{font-size:14px;color:#1f2c23}
 .stacked-growth-chart .plot-line{background:#5e805f}
 .stacked-growth-chart .plot-point{width:9px;height:9px;background:#4d704f;box-shadow:0 0 0 1px #4d704f}
 @media(max-width:760px){.disabled-hint::after{left:0;transform:none}.modal-actions .disabled-hint{flex:1}.modal-actions .disabled-hint>button{width:100%}}
+.analysis-photo-list{display:grid;gap:14px}
+.analysis-photos-heading{margin-top:30px}
+.analysis-photo-card{overflow:hidden;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.analysis-photo-card>header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;border-bottom:1px solid var(--line)}
+.analysis-photo-card>header>div{display:flex;align-items:baseline;gap:12px}
+.analysis-photo-card>header b{font-size:14px;color:#304536}
+.analysis-photo-card>header time{font-size:12px;color:#647164}
+.analysis-photo-state{font-size:11px;font-weight:700;color:#54724e}
+.analysis-photo-state.deleted{color:#98533f}
+.analysis-photo-card.source-deleted{border-color:#e3c2b5}
+.analysis-photo-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;padding:12px}
+.analysis-photo-result{min-width:0;margin:0;padding:8px;border:1px solid #e6e9e1;border-radius:7px;background:#fff}
+.analysis-photo-result figcaption{min-height:34px;color:#415342;font-size:12px;font-weight:700}
+.analysis-photo-result img,.analysis-photo-missing{display:block;width:100%;height:220px;object-fit:contain;background:#e8e9e1;border-radius:4px}
+.analysis-photo-missing{display:grid;place-items:center;padding:12px;color:#647164;font-size:11px;line-height:1.45;text-align:center}
+.analysis-photo-metric{min-height:18px;margin-top:8px;font-size:12px;font-weight:700;line-height:1.4}
+.analysis-photo-metric.reliable{color:#527a4f}
+.analysis-photo-metric.unreliable{color:#8a6547}
+@media(max-width:1100px){.analysis-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.analysis-photo-result img,.analysis-photo-missing{height:250px}}
+@media(max-width:600px){.analysis-photo-grid{grid-template-columns:1fr}.analysis-photo-result img,.analysis-photo-missing{height:240px}.analysis-photo-card>header{align-items:flex-start;flex-direction:column}.analysis-photo-card>header>div{flex-wrap:wrap;gap:5px 12px}}

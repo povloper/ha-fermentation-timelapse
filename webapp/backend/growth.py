@@ -258,6 +258,7 @@ def _load_result(folder: Path, session_id: str, version: str) -> dict:
         "geometry": None,
         "reference_frames": {method: None for method in METHODS},
         "frames": [],
+        "deleted_frames": [],
     }
 
 
@@ -284,6 +285,43 @@ def initialize_empty(analysis_root: Path, entry_id: str, session_id: str, versio
         _version_folder(analysis_root, entry_id, session_id, version) / "results.json",
         json.dumps(result, indent=2, ensure_ascii=False),
     )
+    return result
+
+
+def reset_result(
+    analysis_root: Path,
+    entry_id: str,
+    session_id: str,
+    version: str,
+    total_frames: int,
+    deleted_frames: list[dict],
+):
+    """Start a clean active-frame pass while retaining annotations for soft-deleted photos."""
+    folder = _version_folder(analysis_root, entry_id, session_id, version)
+    folder.mkdir(parents=True, exist_ok=True)
+    previous = _load_result(folder, session_id, version)
+    archived = list(previous.get("deleted_frames", []))
+    archived.extend(deleted_frames)
+    unique = {}
+    for frame in archived:
+        key = (frame.get("frame_id"), frame.get("file"))
+        unique[key] = frame
+    result = {
+        "session_id": session_id,
+        "analysis_version": version,
+        "status": "queued" if total_frames else "complete",
+        "created_at": previous.get("created_at") or datetime.now(UTC).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
+        "completed_at": None if total_frames else datetime.now(UTC).isoformat(),
+        "processed_frames": 0,
+        "total_frames": total_frames,
+        "parameters": METHOD_PARAMETERS,
+        "geometry": None,
+        "reference_frames": {method: None for method in METHODS},
+        "frames": [],
+        "deleted_frames": list(unique.values()),
+    }
+    write_metadata(folder / "results.json", json.dumps(result, indent=2, ensure_ascii=False))
     return result
 
 
@@ -478,6 +516,7 @@ def list_versions(analysis_root: Path, entry_id: str, session_id: str) -> list[d
                         "reference_frames",
                         "parameters",
                         "frames",
+                        "deleted_frames",
                     )
                 }
             )

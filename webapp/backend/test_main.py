@@ -1,5 +1,6 @@
 import io
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -82,3 +83,84 @@ def test_blink_capture_saves_image_and_device_readings(tmp_path, monkeypatch):
         assert record["sensors"]["blink.temperature"]["state"] == 77
         assert record["sensors"]["blink.battery_state"]["state"] == "ok"
         assert client.get(f"/api/images/{record['image_annotated']}").status_code == 200
+
+
+def test_analysis_source_state_keeps_deleted_annotations_but_excludes_them_from_counts(tmp_path, monkeypatch):
+    import uuid
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
+    main.migrate()
+    session_id = uuid.uuid4().hex
+    active_one = "000001_20240101_000000.jpg"
+    deleted = "000002_20240101_000100.jpg"
+    active_two = "000003_20240101_000200.jpg"
+    with main.connect() as db:
+        db.execute(
+            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,measure_growth,growth_method,started_at,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            (session_id, "test", "running", 300, 0, 1, "all", "2024-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00"),
+        )
+        for index, (filename, deleted_at) in enumerate(((active_one, None), (deleted, "2024-01-01T00:02:00+00:00"), (active_two, None))):
+            db.execute(
+                "INSERT INTO measurements (id,measured_at,temperature,sensors_json,notes,created_at,session_id,session_frame,deleted_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                (str(index), f"2024-01-01T00:0{index}:00+00:00", 24.0, "{}", "", "2024-01-01T00:00:00+00:00", session_id, filename, deleted_at),
+            )
+    captures = tmp_path / "sessions" / session_id / "captures"
+    captures.mkdir(parents=True)
+    (captures / active_one).write_bytes(b"first")
+    (captures / deleted).write_bytes(b"deleted but retained")
+    result = main._include_analysis_source_state(session_id, {
+        "status": "complete",
+        "processed_frames": 2,
+        "total_frames": 2,
+        "frames": [{"frame_id": 1, "file": active_one}, {"frame_id": 2, "file": deleted}],
+    })
+
+    assert result["processed_frames"] == 1
+    assert result["total_frames"] == 2
+    assert result["deleted_processed_frames"] == 1
+    assert result["frames"][0]["source_deleted"] is False
+    assert result["frames"][0]["source_available"] is True
+    assert result["frames"][1]["source_deleted"] is True
+    assert result["frames"][1]["source_available"] is True
+    assert result["stale"] is True
+
+
+def test_reset_analysis_archives_deleted_frames_and_clears_active_reference(tmp_path):
+    import growth
+
+    archived = {"frame_id": 1, "file": "000001_20240101_000000.jpg", "methods": {}}
+    growth.reset_result(tmp_path, "web", "a" * 32, growth.ANALYSIS_VERSION, 1, [archived])
+    result = growth.reset_result(
+        tmp_path, "web", "a" * 32, growth.ANALYSIS_VERSION, 1, [archived, archived]
+    )
+
+    assert result["status"] == "queued"
+    assert result["processed_frames"] == 0
+    assert result["reference_frames"] == {method: None for method in growth.METHODS}
+    assert result["frames"] == []
+    assert result["deleted_frames"] == [archived]
+
+
+def test_session_capture_endpoint_serves_retained_capture_and_rejects_traversal(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    import uuid
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
+    monkeypatch.setattr(main.blink_service, "start", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "close", AsyncMock())
+    main.migrate()
+    session_id = uuid.uuid4().hex
+    filename = "000001_20240101_000000.jpg"
+    captures = tmp_path / "sessions" / session_id / "captures"
+    captures.mkdir(parents=True)
+    (captures / filename).write_bytes(b"retained capture")
+
+    with TestClient(main.app) as client:
+        response = client.get(f"/api/session-captures/{session_id}/{filename}")
+        assert response.status_code == 200
+        assert response.content == b"retained capture"
+    with pytest.raises(main.HTTPException) as error:
+        main.get_session_capture(session_id, "../../test.sqlite3")
+    assert error.value.status_code == 404

@@ -451,6 +451,61 @@ def _session_frames(session_id: str):
     ]
 
 
+def _include_analysis_source_state(session_id: str, analysis_result: dict | None):
+    """Keep every saved annotation visible while excluding soft-deleted photos from live counts."""
+    if analysis_result is None:
+        return None
+    with connect() as db:
+        rows = db.execute(
+            "SELECT session_frame,deleted_at FROM measurements WHERE session_id=? AND session_frame IS NOT NULL",
+            (session_id,),
+        ).fetchall()
+    measurements = {row["session_frame"]: row for row in rows}
+    frames = []
+    active_processed = 0
+    deleted_processed = 0
+    active_frames = analysis_result.get("frames", [])
+    archived_frames = analysis_result.get("deleted_frames", [])
+    archived_keys = {(frame.get("frame_id"), frame.get("file")) for frame in archived_frames}
+    for frame in [*active_frames, *archived_frames]:
+        item = dict(frame)
+        source_row = measurements.get(item.get("file"))
+        source_deleted = (
+            (frame.get("frame_id"), frame.get("file")) in archived_keys
+            or source_row is None
+            or source_row["deleted_at"] is not None
+        )
+        item["source_deleted"] = source_deleted
+        filename = item.get("file")
+        safe_filename = isinstance(filename, str) and re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.jpg", filename)
+        item["source_available"] = bool(
+            source_row is not None
+            and safe_filename
+            and (DATA_DIR / "sessions" / session_id / "captures" / filename).is_file()
+        )
+        frames.append(item)
+        if source_deleted:
+            deleted_processed += 1
+        else:
+            active_processed += 1
+    active_total = sum(row["deleted_at"] is None for row in rows)
+    active_files = {row["session_frame"] for row in rows if row["deleted_at"] is None}
+    analyzed_active_files = {
+        frame.get("file")
+        for frame in active_frames
+        if (row := measurements.get(frame.get("file"))) is not None and row["deleted_at"] is None
+    }
+    result = dict(analysis_result)
+    result["frames"] = frames
+    result["stored_processed_frames"] = analysis_result.get("processed_frames", len(frames))
+    result["stored_total_frames"] = analysis_result.get("total_frames", len(frames))
+    result["processed_frames"] = active_processed
+    result["total_frames"] = active_total
+    result["deleted_processed_frames"] = deleted_processed
+    result["stale"] = analyzed_active_files != active_files or len(analyzed_active_files) != len(active_frames)
+    return result
+
+
 @app.get("/api/sessions/{session_id}/analysis")
 def get_growth_analysis(session_id: str, version: str | None = None):
     import growth
@@ -460,6 +515,8 @@ def get_growth_analysis(session_id: str, version: str | None = None):
     if selected is None:
         completed = [item for item in versions if item.get("status") == "complete"]
         selected = completed[-1] if completed else (versions[-1] if versions else None)
+    if selected is not None:
+        selected = _include_analysis_source_state(session_id, selected)
     return {
         "analysis_version": growth.ANALYSIS_VERSION,
         "selected_version": selected.get("analysis_version") if selected else None,
@@ -474,9 +531,29 @@ async def process_growth_analysis(session_id: str):
 
     frames = _session_frames(session_id)
     session_root = DATA_DIR / "sessions" / session_id
-    await asyncio.to_thread(growth.prepare_result, DATA_DIR, "web", session_id, growth.ANALYSIS_VERSION, len(frames))
+    previous_versions = await asyncio.to_thread(growth.list_versions, DATA_DIR, "web", session_id)
+    previous = next(
+        (item for item in previous_versions if item.get("analysis_version") == growth.ANALYSIS_VERSION),
+        None,
+    )
+    active_files = {frame["file"] for frame in frames}
+    deleted_frames = list((previous or {}).get("deleted_frames", []))
+    deleted_frames.extend(
+        frame for frame in (previous or {}).get("frames", []) if frame.get("file") not in active_files
+    )
+    await asyncio.to_thread(
+        growth.reset_result,
+        DATA_DIR,
+        "web",
+        session_id,
+        growth.ANALYSIS_VERSION,
+        len(frames),
+        deleted_frames,
+    )
     if not frames:
-        result = await asyncio.to_thread(growth.initialize_empty, DATA_DIR, "web", session_id, growth.ANALYSIS_VERSION)
+        result = await asyncio.to_thread(
+            growth.reset_result, DATA_DIR, "web", session_id, growth.ANALYSIS_VERSION, 0, deleted_frames
+        )
         return {"status": "complete", "analysis": result}
     latest = None
     for frame in frames:
@@ -533,6 +610,17 @@ def get_growth_annotation(session_id: str, version: str, filename: str):
     path = (folder / "annotated" / match.group(1) / filename).resolve()
     if not path.is_relative_to(folder.resolve()) or not path.is_file():
         raise HTTPException(404, "Analysis annotation not found")
+    return FileResponse(path, media_type="image/jpeg")
+
+
+@app.get("/api/session-captures/{session_id}/{filename}")
+def get_session_capture(session_id: str, filename: str):
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", session_id) or not re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.jpg", filename):
+        raise HTTPException(404, "Session capture not found")
+    capture_dir = (DATA_DIR / "sessions" / session_id / "captures").resolve()
+    path = (capture_dir / filename).resolve()
+    if not path.is_relative_to(capture_dir) or not path.is_file():
+        raise HTTPException(404, "Session capture not found")
     return FileResponse(path, media_type="image/jpeg")
 
 
