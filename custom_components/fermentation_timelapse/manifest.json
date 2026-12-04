@@ -15,5 +15,5 @@
   "requirements": [
     "imageio-ffmpeg==0.8.1"
   ],
-  "version": "0.2.14"
+  "version": "0.2.15"
 }

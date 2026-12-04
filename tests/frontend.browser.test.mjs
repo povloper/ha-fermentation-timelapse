@@ -133,3 +133,43 @@ test('panel renders a chart for an arbitrary configured sensor', async () => {
   assert.ok(panel.shadowRoot.querySelector('svg polyline'), 'custom sensor chart is rendered');
   panel.remove();
 });
+
+test('growth chart renders visible HTML points and lines for reliable measurements', async () => {
+  const sessionId = '0123456789abcdef0123456789abcdef';
+  const methods = (factor) => ({
+    brightness_threshold: {reliable: true, factor, confidence: 0.9, annotated_file: null},
+    brightness_edge: {reliable: true, factor: factor + 0.1, confidence: 0.9, annotated_file: null},
+    bright_pixels: {reliable: true, factor: factor + 0.2, confidence: 0.9, annotated_file: null},
+  });
+  const hass = {
+    locale: {language: 'en'},
+    callWS: async (message) => {
+      if (message.type.endsWith('/list')) return {entries: [{id: 'growth-entry', name: 'Dough', camera: 'camera.dough', active: false, log_level: 'INFO'}]};
+      if (message.type.endsWith('/sessions')) return {sessions: []};
+      if (message.type.endsWith('/frames')) return {frames: [], offset: 0, total: 0};
+      if (message.type.endsWith('/logs')) return {records: []};
+      return {};
+    },
+    callService: async () => {},
+  };
+  const panel = document.createElement('fermentation-timelapse-panel');
+  panel.hass = hass;
+  document.body.append(panel);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  panel.selected = 'growth-entry';
+  panel.sessionId = sessionId;
+  panel.activeTab = 'frames';
+  panel.frameMode = 'vision';
+  panel.growthData = {
+    analysis_version: '1.0.0', status: 'complete', processed_frames: 2, total_frames: 2,
+    frames: [
+      {frame_id: 1, file: '1.jpg', time: '2026-12-03T08:00:00Z', elapsed_seconds: 0, methods: methods(1)},
+      {frame_id: 2, file: '2.jpg', time: '2026-12-03T08:05:00Z', elapsed_seconds: 300, methods: methods(1.5)},
+    ],
+  };
+  await panel.updateComplete;
+  assert.equal(panel.shadowRoot.querySelectorAll('.growth-point').length, 6);
+  assert.equal(panel.shadowRoot.querySelectorAll('.growth-line').length, 3);
+  assert.match(panel.shadowRoot.querySelector('.growth-y-labels').textContent, /x1\.\d+/);
+  panel.remove();
+});

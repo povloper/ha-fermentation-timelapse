@@ -1045,14 +1045,10 @@ var FermentationPanel = class extends i4 {
     if (!values.length) return b2`<p>${this.t("growthNoReliable")}</p>`;
     const min = Math.min(...values, 1), max = Math.max(...values, 1), spread = Math.max(0.1, max - min), low = Math.max(0, min - spread * 0.12), high = max + spread * 0.12;
     const duration = Math.max(1, ...data.map((row) => row.elapsed_seconds || 0));
-    const x2 = (row) => 50 + (row.elapsed_seconds || 0) / duration * 720;
-    const y3 = (value) => 176 - (value - low) / (high - low) * 142;
+    const x2 = (row) => 6.25 + (row.elapsed_seconds || 0) / duration * 90;
+    const y3 = (value) => 5 + (high - value) / (high - low) * 90;
     const colors = { brightness_threshold: "#f0ad32", brightness_edge: "#38a6d7", bright_pixels: "#55bf72" };
-    return b2`<div class="growth-chart"><div class="growth-legend">${methods.map((method) => b2`<span><i style="background:${colors[method]}"></i>${this.growthMethodName(method)}</span>`)}</div><svg viewBox="0 0 800 220" role="img" aria-label=${this.t("growthChart")} style="display:block;width:100%;height:auto;min-height:220px"><line x1="50" y1="20" x2="50" y2="178" stroke="var(--divider-color)"></line><line x1="50" y1="178" x2="775" y2="178" stroke="var(--divider-color)"></line>${[0, 1, 2, 3].map((tick) => {
-      const value = high - (high - low) * tick / 3;
-      const yy = y3(value);
-      return b2`<line x1="50" y1=${yy} x2="775" y2=${yy} stroke="var(--divider-color)" stroke-dasharray="3 5"></line><text x="3" y=${yy + 4} fill="currentColor">x${value.toFixed(2)}</text>`;
-    })}<text x="50" y="207" fill="currentColor">0</text><text x="720" y="207" fill="currentColor">${Math.round(duration / 60)} ${this.t("minutes")}</text>
+    return b2`<div class="growth-chart"><div class="growth-legend">${methods.map((method) => b2`<span><i style="background:${colors[method]}"></i>${this.growthMethodName(method)}</span>`)}</div><div class="growth-plot-row"><div class="growth-y-labels">${[0, 1, 2, 3].map((tick) => b2`<span>x${(high - (high - low) * tick / 3).toFixed(2)}</span>`)}</div><div class="growth-plot" role="img" aria-label=${this.t("growthChart")}>
       ${methods.map((method) => {
       const segments = [];
       let segment = [];
@@ -1066,11 +1062,15 @@ var FermentationPanel = class extends i4 {
         }
       }
       if (segment.length) segments.push(segment);
-      return b2`<g>${segments.map((part) => part.length > 1 ? b2`<polyline points=${part.map((row) => `${x2(row)},${y3(Number(row.methods[method].factor))}`).join(" ")} fill="none" stroke=${colors[method]} stroke-width="3"></polyline>` : "")}${validRows.map((row) => {
+      const lines = segments.flatMap((part) => part.slice(1).map((row, index) => {
+        const previous = part[index], x1 = x2(previous), y1 = y3(Number(previous.methods[method].factor)), x22 = x2(row), y22 = y3(Number(row.methods[method].factor)), dx = x22 - x1, dy = (y22 - y1) * 0.275;
+        return { left: x1, top: y1, width: Math.hypot(dx, dy), angle: Math.atan2(dy, dx) * 180 / Math.PI };
+      }));
+      return b2`${lines.map((line) => b2`<span class="growth-line" style="left:${line.left}%;top:${line.top}%;width:${line.width}%;transform:rotate(${line.angle}deg);background:${colors[method]}"></span>`)}${validRows.map((row) => {
         const factor = Number(row.methods[method].factor);
-        return b2`<circle cx=${x2(row)} cy=${y3(factor)} r="6" fill=${colors[method]} stroke="var(--primary-background-color)" stroke-width="2" role="button" tabindex="0" @click=${() => this.selectFrame(row.frame_id - 1)} @keydown=${(e6) => e6.key === "Enter" && this.selectFrame(row.frame_id - 1)}><title>${row.time} · x${factor.toFixed(4)}</title></circle>`;
-      })}</g>`;
-    })}</svg></div>`;
+        return b2`<button class="growth-point" title="${row.time} · x${factor.toFixed(4)}" aria-label="${this.growthMethodName(method)} ${row.time} x${factor.toFixed(2)}" style="left:${x2(row)}%;top:${y3(factor)}%;background:${colors[method]}" @click=${() => this.selectFrame(row.frame_id - 1)}></button>`;
+      })}`;
+    })}</div></div><div class="growth-x-labels"><span>0</span><span>${Math.round(duration / 60)} ${this.t("minutes")}</span></div></div>`;
   }
   growthView() {
     const sessionId = this.sessionId, version = this.growthData?.analysis_version || this.growthVersion;
@@ -1483,7 +1483,7 @@ FermentationPanel.styles = i`
     img{max-width:100%;max-height:68vh;width:auto;height:auto;object-fit:contain;display:block;margin:10px auto;border-radius:12px;transform-origin:center;transition:transform .15s}.session-thumb{width:112px;height:74px;object-fit:cover;margin:0 10px 0 0}video{width:100%;max-height:70vh}
     small{opacity:.75}.ERROR,.CRITICAL{color:var(--error-color)}.WARNING{color:var(--warning-color)}.log{font:12px monospace;white-space:pre-wrap;overflow-wrap:anywhere;border-bottom:1px solid var(--divider-color);padding:8px}.log-list{max-height:45vh;overflow:auto}
     input[type=range]{width:min(100%,700px)}.toolbar{display:flex;flex-wrap:wrap;align-items:center}.frame-image{width:100%;max-height:68vh;overflow:hidden;display:flex;align-items:center;justify-content:center}.frame-image img{max-width:100%;max-height:68vh}.notes{white-space:pre-wrap}
-    .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px;border-bottom:1px solid var(--divider-color);padding-bottom:8px}.tabs button[aria-selected="true"]{background:var(--primary-color);font-weight:600}.tab-panel[hidden],.mode-panel[hidden]{display:none!important}.mode-tabs{display:flex;gap:8px;margin:8px 0 16px}.growth-view{min-width:0}.growth-chart{width:100%;margin:16px 0 24px}.growth-legend{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0;font-size:.9em}.growth-legend span{display:inline-flex;align-items:center;gap:6px}.growth-legend i{display:inline-block;width:12px;height:12px;border-radius:50%}.growth-result{min-width:0}.growth-result img{max-height:52vh}.preview-view{position:relative;max-width:100%;overflow:hidden;display:flex;align-items:center;justify-content:center;border-radius:12px;background:var(--primary-background-color)}.preview-view img{max-width:100%;max-height:55vh;object-fit:contain}.preview-close{position:absolute;z-index:1;right:8px;top:8px}
+    .tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 18px;border-bottom:1px solid var(--divider-color);padding-bottom:8px}.tabs button[aria-selected="true"]{background:var(--primary-color);font-weight:600}.tab-panel[hidden],.mode-panel[hidden]{display:none!important}.mode-tabs{display:flex;gap:8px;margin:8px 0 16px}.growth-view{min-width:0}.growth-chart{width:100%;margin:16px 0 24px}.growth-legend{display:flex;flex-wrap:wrap;gap:14px;margin:8px 0;font-size:.9em}.growth-legend span{display:inline-flex;align-items:center;gap:6px}.growth-legend i{display:inline-block;width:12px;height:12px;border-radius:50%}.growth-plot-row{display:grid;grid-template-columns:52px minmax(0,1fr);gap:8px;align-items:stretch}.growth-y-labels{display:flex;flex-direction:column;justify-content:space-between;text-align:right;font-size:.75em;padding:2px 0}.growth-plot{position:relative;width:100%;aspect-ratio:800/220;border-left:1px solid var(--divider-color);border-bottom:1px solid var(--divider-color);background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(33.333% - 1px),var(--divider-color) 33.333%,transparent calc(33.333% + 1px),transparent 100%)}.growth-line{position:absolute;height:3px;transform-origin:left center;pointer-events:none;border-radius:3px;z-index:1}.growth-point{position:absolute;width:14px;height:14px;min-width:14px;padding:0;margin:-7px 0 0 -7px;border:2px solid var(--primary-background-color);border-radius:50%;z-index:2;cursor:pointer}.growth-x-labels{display:flex;justify-content:space-between;margin:5px 0 0 60px;font-size:.75em}.growth-result{min-width:0}.growth-result img{max-height:52vh}.preview-view{position:relative;max-width:100%;overflow:hidden;display:flex;align-items:center;justify-content:center;border-radius:12px;background:var(--primary-background-color)}.preview-view img{max-width:100%;max-height:55vh;object-fit:contain}.preview-close{position:absolute;z-index:1;right:8px;top:8px}
     @media(max-width:600px){button,select,input{max-width:100%}section{padding:14px}}
   `;
 __decorateClass([

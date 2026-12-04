@@ -1,3 +1,7 @@
+## 0.2.15
+
+- Render the growth chart with responsive HTML/CSS marks instead of SVG primitives so Home Assistant consistently paints the curves and points.
+
 ## 0.2.14
 
 - Make every reliable growth measurement visible as a chart point, even when unreliable frames split the line into gaps; improve chart grid and method legend.

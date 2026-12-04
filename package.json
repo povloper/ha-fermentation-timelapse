@@ -1,6 +1,6 @@
 {
   "name": "ha-fermentation-timelapse",
-  "version": "0.2.14",
+  "version": "0.2.15",
   "description": "Build and test the Home Assistant Fermentation Timelapse integration.",
   "scripts": {
     "build": "esbuild frontend/src/panel.ts --bundle --format=esm --target=es2022 --outfile=custom_components/fermentation_timelapse/www/fermentation-timelapse.js",
