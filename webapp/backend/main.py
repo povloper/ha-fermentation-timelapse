@@ -537,7 +537,9 @@ async def process_growth_analysis(session_id: str):
         None,
     )
     active_files = {frame["file"] for frame in frames}
-    deleted_frames = list((previous or {}).get("deleted_frames", []))
+    deleted_frames = [
+        frame for frame in (previous or {}).get("deleted_frames", []) if frame.get("file") not in active_files
+    ]
     deleted_frames.extend(
         frame for frame in (previous or {}).get("frames", []) if frame.get("file") not in active_files
     )

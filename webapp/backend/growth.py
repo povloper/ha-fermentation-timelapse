@@ -300,8 +300,7 @@ def reset_result(
     folder = _version_folder(analysis_root, entry_id, session_id, version)
     folder.mkdir(parents=True, exist_ok=True)
     previous = _load_result(folder, session_id, version)
-    archived = list(previous.get("deleted_frames", []))
-    archived.extend(deleted_frames)
+    archived = list(deleted_frames)
     unique = {}
     for frame in archived:
         key = (frame.get("frame_id"), frame.get("file"))

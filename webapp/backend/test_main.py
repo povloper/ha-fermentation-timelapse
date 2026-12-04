@@ -142,6 +142,35 @@ def test_reset_analysis_archives_deleted_frames_and_clears_active_reference(tmp_
     assert result["deleted_frames"] == [archived]
 
 
+def test_reanalysis_moves_restored_photo_out_of_deleted_archive(tmp_path, monkeypatch):
+    import asyncio
+    import growth
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    session_id = "a" * 32
+    restored_file = "000001_20240101_000000.jpg"
+    growth.reset_result(
+        tmp_path,
+        "web",
+        session_id,
+        growth.ANALYSIS_VERSION,
+        0,
+        [{"frame_id": 1, "file": restored_file, "methods": {}}],
+    )
+    monkeypatch.setattr(main, "_session_frames", lambda _: [{"id": 1, "file": restored_file}])
+    monkeypatch.setattr(
+        growth,
+        "process_frame",
+        lambda *args: {"result": {"status": "complete", "frames": [{"file": restored_file}]}},
+    )
+
+    result = asyncio.run(main.process_growth_analysis(session_id))
+    saved = growth.list_versions(tmp_path, "web", session_id)[0]
+
+    assert result["status"] == "complete"
+    assert saved["deleted_frames"] == []
+
+
 def test_session_capture_endpoint_serves_retained_capture_and_rejects_traversal(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
     import uuid
