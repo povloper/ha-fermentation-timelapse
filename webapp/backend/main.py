@@ -163,6 +163,13 @@ async def capture_from_home_assistant():
                 values[key] = None
             sampled[entity_id] = {"state": state, "attributes": attrs, "last_changed": row.get("last_changed"), "last_updated": row.get("last_updated")}
         temperature = values.get("temperature")
+        temperature_entity = HA_ENTITIES.get("temperature", "")
+        temperature_sample = sampled.get(temperature_entity, {})
+        temperature_attributes = temperature_sample.get("attributes", {}) if isinstance(temperature_sample, dict) else {}
+        temperature_unit = temperature_attributes.get("unit_of_measurement", "") if isinstance(temperature_attributes, dict) else ""
+        if temperature is not None and temperature_unit.strip().lower() in {"°f", "f", "fahrenheit"}:
+            temperature = (temperature - 32) * 5 / 9
+            values["temperature"] = temperature
         if temperature is None:
             raise HTTPException(422, "La temperatura configurada no té una lectura numèrica")
         from io import BytesIO
