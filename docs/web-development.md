@@ -1,0 +1,39 @@
+# Web app development
+
+## Prerequisites
+
+- Node.js 22 or newer and npm.
+- Python 3.12 or newer.
+- For a container build, Docker or a Coolify builder.
+
+Install dependencies and run the local checks from the repository root:
+
+```sh
+npm ci --prefix webapp/frontend
+python -m pip install -r webapp/backend/requirements-dev.txt
+npm run web:check
+npm run web:lint
+npm run web:test
+npm run web:build
+```
+
+Run the API locally with a writable data directory:
+
+```sh
+DATA_DIR=./.local-data uvicorn main:app --app-dir webapp/backend --reload
+```
+
+The production frontend build is written to `webapp/backend/static/`, which is generated and ignored by Git. Do not edit that output; edit `webapp/frontend/src/` and rebuild.
+
+The repository configures `.githooks/pre-commit` locally. Every commit increments the web app patch version and stages `webapp/frontend/package.json` plus its lockfile. On a fresh clone, enable the same hook with `git config core.hooksPath .githooks`. The hook requires Node.js and the commit must include its staged version bump. Never push to `origin` unless explicitly requested.
+
+## Extending the application
+
+- Add frontend components and behavior under `webapp/frontend/src/` and update TypeScript checks/tests as needed.
+- Add API behavior and persistence under `webapp/backend/`. Validate uploads and inputs at the API boundary.
+- Add or update idempotent SQLite migrations before changing persisted structures. Preserve previous records.
+- Keep photos and database files under `DATA_DIR`; never write durable data into the application source tree.
+- When changing Home Assistant support, keep tokens server-side, test missing/invalid entities, unavailable HA, and failed camera reads, and retain the manual workflow.
+- Add tests for API behavior, persistence, uploaded image handling, and rendered temperature annotations.
+- Update the architecture/deployment docs and README for new configuration or externally visible behavior.
+- The pre-commit hook increments the patch version and stages the manifest/lockfile. Do not push commits to `origin` without an explicit user request.

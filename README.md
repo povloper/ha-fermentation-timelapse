@@ -1,5 +1,26 @@
 # HA Fermentation Timelapse
 
+## Fermenta web app (Coolify)
+
+The standalone web journal lives in [`webapp/`](webapp/); the Home Assistant plugin remains in `custom_components/fermentation_timelapse/`. Deploy the repository directly with Coolify using the root `Dockerfile`, expose port `8000`, and attach a persistent volume at `/data`. The container builds the React frontend and Python API in separate stages. SQLite migrations run at startup; measurement records and original/annotated photos are stored under `/data`.
+
+The journal accepts temperature, humidity, Wi-Fi signal in dBm and network name, battery, pressure, arbitrary extra sensor values as JSON, notes, timestamp, and a photo. The saved annotated photo displays the measurement temperature, and the original photo and available EXIF metadata are preserved. Optional Home Assistant capture can collect a camera image and configured sensor states using Coolify runtime variables. The API is available at `/api/measurements` and `/api/health`. Coolify can provide `APP_VERSION`, `GIT_COMMIT`, and `BUILD_DATE` as Docker build arguments; the version is also displayed in the UI.
+
+See [deployment instructions](docs/web-deployment.md), [architecture](docs/web-architecture.md), and [development guide](docs/web-development.md). Repository conventions and the local version-bump commit hook are described in [AGENTS.md](AGENTS.md).
+
+Local web app commands:
+
+```sh
+npm ci --prefix webapp/frontend
+npm run web:check
+npm run web:build
+python -m pip install -r webapp/backend/requirements-dev.txt
+npm run web:test
+npm run web:lint
+```
+
+To run locally, start the API with `uvicorn main:app --app-dir webapp/backend --reload` and set `DATA_DIR` to a writable directory. The web app has no separate CI/CD workflow; Coolify builds the root Dockerfile directly. The existing Home Assistant workflow is left as-is for the plugin ZIP.
+
 Home Assistant custom integration (`fermentation_timelapse`) for capturing timestamped fermentation camera sessions.
 
 For the Blink Outdoor 4 setup, follow the [Catalan step-by-step camera guide](docs/guia-blink-outdoor-4.md). It explains Blink account/2FA setup, camera selection, a battery-conscious capture interval, and how to check the first real snapshot.
