@@ -15,6 +15,7 @@
 - Apply schema changes through the startup migration function. Migrations must be safe to run on every process start and preserve existing records.
 - Measurement readings and arbitrary extra sensor samples belong in SQLite. Keep the untouched uploaded image and create a separate annotated derivative. The temperature annotation must stay visible on every image-backed measurement.
 - Home Assistant credentials are supplied as runtime environment secrets. Never return the token to the browser or log it. Keep the manual measurement flow usable when Home Assistant is not configured.
+- When `HA_CAMERA_TRIGGER_SERVICE` is configured, invoke it before fetching the camera proxy image, then sample sensor states after the image request so camera sensors can refresh. Keep trigger actions optional for non-Blink cameras.
 - Keep algorithm versions in application code and data; do not make runtime behavior depend on an external version service.
 
 ## Versioning and commits

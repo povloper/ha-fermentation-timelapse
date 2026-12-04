@@ -17,6 +17,7 @@ Set these as runtime environment variables to enable Home Assistant capture:
 | `HA_URL` | Yes | `http://homeassistant.local:8123` |
 | `HA_TOKEN` | Yes | Home Assistant long-lived access token; store as a Coolify secret |
 | `HA_CAMERA_ENTITY` | Yes | `camera.fermentacio` |
+| `HA_CAMERA_TRIGGER_SERVICE` | No | `blink.trigger_camera` to request a fresh Blink image |
 | `HA_TEMPERATURE_ENTITY` | Yes | `sensor.fermentador_temperature` |
 | `HA_HUMIDITY_ENTITY` | No | `sensor.fermentador_humidity` |
 | `HA_WIFI_ENTITY` | No | `sensor.camera_wifi_signal` (numeric dBm; optional `ssid` attribute) |

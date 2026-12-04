@@ -74,6 +74,7 @@ Sense aquestes variables, la web continua funcionant amb entrada manual. Les cap
    | `HA_URL` | `http://homeassistant:8123` | Sí |
    | `HA_TOKEN` | token de Home Assistant | Sí; marca’l com a secret/locked a Coolify |
    | `HA_CAMERA_ENTITY` | `camera.fermentador` | Sí |
+   | `HA_CAMERA_TRIGGER_SERVICE` | `blink.trigger_camera` | Per Blink; demana una imatge nova abans de llegir-la |
    | `HA_TEMPERATURE_ENTITY` | `sensor.fermentador_temperature` | Sí |
    | `HA_HUMIDITY_ENTITY` | `sensor.fermentador_humidity` | No |
    | `HA_WIFI_ENTITY` | `sensor.camera_wifi_signal` | No |
@@ -83,7 +84,7 @@ Sense aquestes variables, la web continua funcionant amb entrada manual. Les cap
 3. Assegura’t que el servidor/contenidor de Coolify pot arribar a `HA_URL`. El nom `homeassistant` només funcionarà si aquesta adreça és resoluble des del contenidor; si no, utilitza una adreça IP o hostname accessible. El sensor Wi‑Fi ha de tenir un estat numèric en dBm; si exposa l’SSID com a atribut `ssid` o `network_name`, també es desa.
 4. Desa les variables. El token es queda al backend i no s’envia al navegador.
 
-La captura llegeix els estats configurats i la imatge de `camera_proxy` de Home Assistant. La temperatura s’escriu sobre la còpia anotada; l’original, l’EXIF disponible i els atributs dels sensors es guarden juntament amb la mesura.
+Per a Blink, configura `HA_CAMERA_TRIGGER_SERVICE=blink.trigger_camera`. La captura demana primer una imatge nova a HA, obté la fotografia de `camera_proxy` i després llegeix els sensors perquè temperatura i Wi‑Fi tinguin l’oportunitat d’actualitzar-se. Sense aquest valor, només consulta la imatge actual disponible a la càmera. La temperatura s’escriu sobre la còpia anotada; l’original, l’EXIF disponible i els atributs dels sensors es guarden juntament amb la mesura.
 
 ## 7. Desplega
 

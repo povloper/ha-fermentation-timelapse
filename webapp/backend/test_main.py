@@ -54,6 +54,7 @@ def test_home_assistant_capture_keeps_sensor_attributes(tmp_path, monkeypatch):
     monkeypatch.setenv("HA_URL", "http://ha.test:8123")
     monkeypatch.setenv("HA_TOKEN", "test-secret")
     monkeypatch.setenv("HA_CAMERA_ENTITY", "camera.ferment")
+    monkeypatch.setenv("HA_CAMERA_TRIGGER_SERVICE", "blink.trigger_camera")
     monkeypatch.setattr(main, "HA_ENTITIES", {
         "temperature": "sensor.temp", "humidity": "sensor.humidity", "wifi": "sensor.rssi",
         "battery": "", "pressure": "",
@@ -67,9 +68,13 @@ def test_home_assistant_capture_keeps_sensor_attributes(tmp_path, monkeypatch):
         {"entity_id": "sensor.humidity", "state": "67", "attributes": {"unit_of_measurement": "%"}},
         {"entity_id": "sensor.rssi", "state": "-58", "attributes": {"ssid": "Ferment WiFi", "unit_of_measurement": "dBm"}},
     ]
-    def fake_request(path, accept="application/json"):
+    requests = []
+    def fake_request(path, accept="application/json", method="GET", json_body=None):
+        requests.append((path, method, json_body))
         if path == "/api/states":
             return json.dumps(states).encode(), "application/json"
+        if path.startswith("/api/services/"):
+            return b"[]", "application/json"
         return stream.getvalue(), "image/jpeg"
     monkeypatch.setattr(main, "ha_request", fake_request)
     with TestClient(main.app) as client:
@@ -79,6 +84,9 @@ def test_home_assistant_capture_keeps_sensor_attributes(tmp_path, monkeypatch):
         assert record["temperature"] == 25.1
         assert record["wifi_signal"] == -58
         assert record["wifi_ssid"] == "Ferment WiFi"
+        assert requests[0] == ("/api/services/blink/trigger_camera", "POST", {"entity_id": "camera.ferment"})
+        assert requests[1][0] == "/api/camera_proxy/camera.ferment"
+        assert requests[2][0] == "/api/states"
         assert record["sensors"]["sensor.temp"]["attributes"]["unit_of_measurement"] == "°C"
         annotated = client.get(f"/api/images/{record['image_annotated']}")
         assert annotated.status_code == 200

@@ -87,7 +87,12 @@ def home_assistant_status():
     return {"configured": ha_configured(), "entities": {key: value for key, value in HA_ENTITIES.items() if value}}
 
 
-def ha_request(path: str, accept: str = "application/json") -> tuple[bytes, str]:
+def ha_request(
+    path: str,
+    accept: str = "application/json",
+    method: str = "GET",
+    json_body: dict | None = None,
+) -> tuple[bytes, str]:
     base = os.getenv("HA_URL", "").rstrip("/")
     if not base.startswith(("http://", "https://")):
         raise HTTPException(503, "Configureu HA_URL amb l’adreça de Home Assistant")
@@ -95,7 +100,12 @@ def ha_request(path: str, accept: str = "application/json") -> tuple[bytes, str]
     if not token:
         raise HTTPException(503, "Configureu HA_TOKEN a Coolify")
     url = f"{base}{path}"
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}", "Accept": accept})
+    headers = {"Authorization": f"Bearer {token}", "Accept": accept}
+    body = None
+    if json_body is not None:
+        headers["Content-Type"] = "application/json"
+        body = json.dumps(json_body).encode("utf-8")
+    request = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=20) as response:
             return response.read(16 * 1024 * 1024 + 1), response.headers.get("Content-Type", "")
@@ -111,6 +121,24 @@ async def capture_from_home_assistant():
         raise HTTPException(503, "Configureu HA_URL, HA_TOKEN i HA_CAMERA_ENTITY a Coolify")
 
     def fetch_capture():
+        camera = os.getenv("HA_CAMERA_ENTITY", "")
+        trigger_service = os.getenv("HA_CAMERA_TRIGGER_SERVICE", "").strip()
+        if trigger_service:
+            parts = trigger_service.split(".")
+            if len(parts) != 2 or not all(part.replace("_", "").isalnum() for part in parts):
+                raise HTTPException(503, "HA_CAMERA_TRIGGER_SERVICE ha de tenir el format domini.servei")
+            domain, service = parts
+            ha_request(
+                f"/api/services/{urllib.parse.quote(domain, safe='')}/{urllib.parse.quote(service, safe='')}",
+                "application/json",
+                method="POST",
+                json_body={"entity_id": camera},
+            )
+        image_bytes, content_type = ha_request(
+            f"/api/camera_proxy/{urllib.parse.quote(camera, safe='')}", "image/*"
+        )
+        if len(image_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(413, "La imatge de Home Assistant supera els 15 MB")
         states, _ = ha_request("/api/states")
         try:
             state_rows = json.loads(states)
@@ -137,10 +165,6 @@ async def capture_from_home_assistant():
         temperature = values.get("temperature")
         if temperature is None:
             raise HTTPException(422, "La temperatura configurada no té una lectura numèrica")
-        camera = os.getenv("HA_CAMERA_ENTITY", "")
-        image_bytes, content_type = ha_request(f"/api/camera_proxy/{urllib.parse.quote(camera, safe='')}", "image/*")
-        if len(image_bytes) > 15 * 1024 * 1024:
-            raise HTTPException(413, "La imatge de Home Assistant supera els 15 MB")
         from io import BytesIO
         from starlette.datastructures import UploadFile as StarletteUploadFile
         image = StarletteUploadFile(filename=f"{camera}.jpg", file=BytesIO(image_bytes), headers={"content-type": content_type})
