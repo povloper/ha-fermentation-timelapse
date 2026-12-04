@@ -6,7 +6,7 @@ The standalone web journal lives in [`webapp/`](webapp/); the Home Assistant plu
 
 The journal accepts temperature, humidity, Wi-Fi signal in dBm and network name, battery, pressure, arbitrary extra sensor values as JSON, notes, timestamp, and a photo. The saved annotated photo displays the measurement temperature, and the original photo and available EXIF metadata are preserved. Optional Home Assistant capture can collect a camera image and configured sensor states using Coolify runtime variables. The API is available at `/api/measurements` and `/api/health`. Coolify can provide `APP_VERSION`, `GIT_COMMIT`, and `BUILD_DATE` as Docker build arguments; the version is also displayed in the UI.
 
-See [deployment instructions](docs/web-deployment.md), [architecture](docs/web-architecture.md), and [development guide](docs/web-development.md). Repository conventions and the local version-bump commit hook are described in [AGENTS.md](AGENTS.md).
+See the step-by-step [Coolify deployment tutorial](docs/tutorial-coolify.md), [deployment reference](docs/web-deployment.md), [architecture](docs/web-architecture.md), and [development guide](docs/web-development.md). Repository conventions and the local version-bump commit hook are described in [AGENTS.md](AGENTS.md).
 
 Local web app commands:
 
