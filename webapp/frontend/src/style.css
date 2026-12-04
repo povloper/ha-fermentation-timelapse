@@ -86,3 +86,16 @@ body{font-size:14px;color:#1f2c23}
 .warning-banner{font-size:13px;line-height:1.5;font-weight:600}
 .trash-card h3{margin-top:14px}
 @media(max-width:760px){.topbar{position:sticky;top:0}.page-title{margin-bottom:20px}}
+.disabled-hint{position:relative;display:inline-flex;vertical-align:middle;flex:none}
+.disabled-hint>button:disabled{pointer-events:none}
+.disabled-hint::after{content:attr(data-tooltip);position:absolute;z-index:30;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);width:max-content;max-width:min(290px,calc(100vw - 32px));padding:9px 11px;border-radius:6px;background:#1f3025;color:#fff;font-size:12px;font-weight:600;line-height:1.35;text-align:center;white-space:normal;box-shadow:0 5px 18px #17231d35;opacity:0;visibility:hidden;pointer-events:none}
+.disabled-hint:hover::after,.disabled-hint:focus::after,.disabled-hint:focus-visible::after{opacity:1;visibility:visible}
+.disabled-hint:focus-visible{outline:2px solid #799279;outline-offset:3px;border-radius:6px}
+.stacked-growth-charts{display:grid;gap:14px}
+.stacked-growth-chart{padding:18px 20px}
+.stacked-growth-chart .chart-title h3{margin:0;font-size:21px}
+.stacked-growth-chart .growth-chart{height:185px;margin-top:12px}
+.stacked-growth-chart .chart-area{background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(50% - 1px),#eaede6 calc(50% - 1px),#eaede6 50%)}
+.stacked-growth-chart .plot-line{background:#5e805f}
+.stacked-growth-chart .plot-point{width:9px;height:9px;background:#4d704f;box-shadow:0 0 0 1px #4d704f}
+@media(max-width:760px){.disabled-hint::after{left:0;transform:none}.modal-actions .disabled-hint{flex:1}.modal-actions .disabled-hint>button{width:100%}}
