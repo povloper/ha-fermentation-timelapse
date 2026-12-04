@@ -45,50 +45,40 @@ def test_rejects_non_image_and_invalid_json(tmp_path, monkeypatch):
         assert response.status_code == 422
 
 
-def test_home_assistant_capture_keeps_sensor_attributes(tmp_path, monkeypatch):
-    import json
+def test_blink_capture_saves_image_and_device_readings(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
 
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
     monkeypatch.setattr(main, "IMAGE_DIR", tmp_path / "measurements")
-    monkeypatch.setenv("HA_URL", "http://ha.test:8123")
-    monkeypatch.setenv("HA_TOKEN", "test-secret")
-    monkeypatch.setenv("HA_CAMERA_ENTITY", "camera.ferment")
-    monkeypatch.setenv("HA_CAMERA_TRIGGER_SERVICE", "blink.trigger_camera")
-    monkeypatch.setattr(main, "HA_ENTITIES", {
-        "temperature": "sensor.temp", "humidity": "sensor.humidity", "wifi": "sensor.rssi",
-        "battery": "", "pressure": "",
-    })
     main.migrate()
     image = Image.new("RGB", (40, 30), "#b3c58a")
     stream = io.BytesIO()
     image.save(stream, format="JPEG")
-    states = [
-        {"entity_id": "sensor.temp", "state": "77", "attributes": {"unit_of_measurement": "°F"}, "last_changed": "2026-01-01T10:00:00+00:00"},
-        {"entity_id": "sensor.humidity", "state": "67", "attributes": {"unit_of_measurement": "%"}},
-        {"entity_id": "sensor.rssi", "state": "-58", "attributes": {"ssid": "Ferment WiFi", "unit_of_measurement": "dBm"}},
-    ]
-    requests = []
-    def fake_request(path, accept="application/json", method="GET", json_body=None):
-        requests.append((path, method, json_body))
-        if path == "/api/states":
-            return json.dumps(states).encode(), "application/json"
-        if path.startswith("/api/services/"):
-            return b"[]", "application/json"
-        return stream.getvalue(), "image/jpeg"
-    monkeypatch.setattr(main, "ha_request", fake_request)
+    capture = {
+        "filename": "Outdoor 4.jpg",
+        "image": stream.getvalue(),
+        "temperature": 25.0,
+        "wifi_signal": -58.0,
+        "wifi_ssid": "",
+        "battery": 91.0,
+        "sensors": {
+            "temperature": {"state": 77, "attributes": {"unit_of_measurement": "°F"}},
+            "battery_state": {"state": "ok"},
+            "motion_detected": {"state": False},
+        },
+    }
+    monkeypatch.setattr(main.blink_service, "start", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "close", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "status", lambda: {"connected": False})
+    monkeypatch.setattr(main.blink_service, "capture", AsyncMock(return_value=capture))
     with TestClient(main.app) as client:
-        response = client.post("/api/home-assistant/capture")
+        response = client.post("/api/blink/capture")
         assert response.status_code == 201
         record = response.json()
         assert record["temperature"] == 25
         assert record["wifi_signal"] == -58
-        assert record["wifi_ssid"] == "Ferment WiFi"
-        assert requests[0] == ("/api/services/blink/trigger_camera", "POST", {"entity_id": "camera.ferment"})
-        assert requests[1][0] == "/api/camera_proxy/camera.ferment"
-        assert requests[2][0] == "/api/states"
-        assert record["sensors"]["sensor.temp"]["state"] == "77"
-        assert record["sensors"]["sensor.temp"]["attributes"]["unit_of_measurement"] == "°F"
-        annotated = client.get(f"/api/images/{record['image_annotated']}")
-        assert annotated.status_code == 200
-        assert annotated.content != stream.getvalue()
+        assert record["battery"] == 91
+        assert record["sensors"]["blink.temperature"]["state"] == 77
+        assert record["sensors"]["blink.battery_state"]["state"] == "ok"
+        assert client.get(f"/api/images/{record['image_annotated']}").status_code == 200

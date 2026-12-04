@@ -5,3 +5,65 @@
 .session-card-wrap{min-width:0}.session-tile{width:100%;text-align:left;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--paper);padding:0;color:inherit;transition:transform .18s,box-shadow .18s}.session-tile:hover{transform:translateY(-2px);box-shadow:0 10px 24px #26352b0d}.tile-photo{height:150px;position:relative;background:#e8e9df}.tile-photo>img{width:100%;height:100%;object-fit:cover}.tile-photo>.status-pill{position:absolute;left:11px;top:11px;backdrop-filter:blur(8px)}.tile-count{position:absolute;right:10px;bottom:9px;background:#23382bd9;color:#fff;border-radius:4px;padding:5px 7px;font:8px var(--mono)}.tile-info{padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px}.tile-info h3{margin:0;color:#3a4d3d;font:500 17px var(--serif)}.tile-info p{color:#969b91;font-size:9px;margin:5px 0 0}.tile-temp{color:#48644a;font:500 21px var(--serif)}.tile-temp small{font:10px 'DM Sans';margin-left:2px}.tile-foot{border-top:1px solid #eceee8;margin:0 14px;padding:10px 0;display:flex;justify-content:space-between;color:#7f897c;font-size:9px}.tile-foot span{display:flex;align-items:center;gap:5px}.tile-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:9px 0 0}.tile-actions button{border:1px solid var(--line);background:#fbfaf6;border-radius:5px;padding:7px 8px;display:flex;align-items:center;gap:5px;color:#667663;font-size:9px}.tile-actions button:hover{background:#edf1e8}.tile-actions button.tile-delete{margin-left:auto;color:#a35b4e}.link-button{border:0;background:transparent;color:#60785e;font-size:10px;display:flex;align-items:center;gap:4px}.temp-icon{font:500 20px var(--serif)!important;color:#81947b}
 .video-download{text-decoration:none}
 .sensor-readings{border-top:1px solid #eceee8;margin-top:11px;padding-top:8px;display:grid;gap:6px}.sensor-readings>div{display:flex;justify-content:space-between;align-items:baseline;gap:10px;color:#8b9388;font-size:9px}.sensor-readings span{text-transform:capitalize;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sensor-readings b{font:9px var(--mono);color:#586c57;white-space:nowrap}
+/* High-legibility typography and stronger contrast. */
+:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:15px;font-weight:500;color:#1f2c23;--ink:#1f2c23;--muted:#586458;--serif:Inter,ui-sans-serif,system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;--line:#d8ded5;--paper:#fff}
+body{font-size:14px;color:#1f2c23}
+.sidebar nav button{font-size:14px;font-weight:600;min-height:44px;color:#e1e9df}
+.sidebar nav button.selected{font-weight:700}
+.side-label{font-size:11px;font-weight:700;color:#c1cebf}
+.brand{font-size:19px;font-weight:750}
+.brand span{font-size:10px;font-weight:600;color:#c1cebf}
+.connection b{font-size:12px;font-weight:700}
+.connection small,.sidebar-foot{font-size:11px;font-weight:500;color:#d0dace}
+.breadcrumb{font-size:13px;font-weight:600;color:#586458}
+.primary-button,.soft-button,.danger-button,.light-button{font-size:13px;font-weight:700;min-height:42px;padding-inline:15px}
+.page-content{padding-top:38px}
+.page-title h1{font-size:clamp(34px,3vw,44px);font-weight:750;letter-spacing:-.7px;color:#1f3025}
+.page-title p,.hero-copy p{font-size:14px;font-weight:500;color:#59685a;line-height:1.65}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:1px;color:#4f604f}
+.hero-copy h2{font-size:clamp(36px,3.8vw,50px);font-weight:750;letter-spacing:-.8px;line-height:1.08}
+.hero-copy p{color:#eef3eb}
+.hero-actions button,.text-button{font-size:13px;font-weight:700}
+.metric>span,.growth-link>div:last-child>span{font-size:11px;font-weight:700;color:#59685a;letter-spacing:.35px}
+.metric strong{font-size:34px;font-weight:750;color:#253b2d}
+.metric small{font-size:12px;font-weight:600;color:#586458}
+.growth-link strong{font-size:16px;font-weight:700}
+.growth-link small{font-size:11px;font-weight:600}
+.section-heading h2{font-size:28px;font-weight:700;letter-spacing:-.35px}
+.count-label,.count{font-size:11px;font-weight:700;color:#536153}
+.session-tile{background:#fff}
+.tile-info h3,.session-card h3,.trash-card h3{font-size:20px;font-weight:700}
+.tile-info p,.session-card p,.trash-card p{font-size:12px;font-weight:500;color:#5e695e}
+.tile-count,.tile-foot,.tile-actions button{font-size:11px;font-weight:650}
+.tile-foot{color:#536153}
+.status-pill{font-size:10px;font-weight:750;letter-spacing:.3px}
+.detail-status,.detail-stats span,.detail-stats b{font-size:12px;font-weight:650;color:#4d5c4d}
+.detail-stats span{font-size:10px;font-weight:750;color:#536153}
+.detail-stats b{font-size:14px;color:#273d2d}
+.measurement-temperature{font-size:32px;font-weight:750}
+.measurement-info p{font-size:13px;color:#4e5e50;line-height:1.5}
+.reading-chips span,.ssid{font-size:11px;font-weight:600;color:#536153}
+.sensor-readings>div{font-size:11px;font-weight:600;color:#4d5c4d}
+.sensor-readings b{font-size:11px;font-weight:700;color:#2d4934}
+.link-button,.session-link{font-size:12px;font-weight:700}
+.empty-state h3{font-size:23px;font-weight:700}
+.empty-state p,.quiet-empty{font-size:13px;font-weight:500;color:#526052;line-height:1.6}
+.analysis-toolbar label,.form-stack label{font-size:13px;font-weight:650;color:#405141}
+.analysis-toolbar select,.form-stack input,.form-stack select,.form-stack textarea{font-size:14px;font-weight:500;color:#233629;padding:12px}
+.form-stack small{font-size:11px;font-weight:500;color:#586458}
+.check-row span b{font-size:13px;font-weight:700}
+.check-row span small,.notice{font-size:12px;font-weight:500;color:#536153}
+.modal h2{font-size:30px;font-weight:750;letter-spacing:-.4px}
+.modal-subtitle{font-size:13px;font-weight:500;color:#536153;line-height:1.6}
+.analysis-intro h2{font-size:30px;font-weight:750}
+.analysis-intro p,.chart-title>span,.analysis-state small,.analysis-state span{font-size:11px;font-weight:600;color:#435344}
+.method-switch button{font-size:12px;font-weight:700;padding:10px 14px}
+.chart-y,.chart-x{font-size:10px;font-weight:600;color:#526052}
+.chart-title h3{font-size:20px;font-weight:700}
+.method-summary p{font-size:12px;font-weight:500;line-height:1.6}
+.analysis-frame b,.analysis-frame small,.reliable,.unreliable{font-size:11px;font-weight:650}
+.form-grid{gap:14px}
+.app-footer{font-size:10px;font-weight:650;color:#586458;letter-spacing:.35px}
+@media(max-width:520px){.page-title h1{font-size:34px}.section-heading h2{font-size:24px}.sidebar nav button{font-size:12px}.topbar .primary-button{font-size:11px}.hero-copy h2{font-size:37px}.tile-info h3{font-size:18px}}
+.connection-button{width:100%;text-align:left;color:#f4f2e9;font:inherit;cursor:pointer}.connection-button>div{flex:1}.connection-button>svg{color:#c1cebf;flex:none}.notice button{border:0;background:transparent;color:#385740;font-weight:750;text-decoration:underline;padding:0}.blink-top-button{white-space:nowrap;max-width:250px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:760px){.blink-top-button{display:inline-flex;max-width:140px;padding-inline:8px;font-size:10px}.top-actions{gap:5px}}

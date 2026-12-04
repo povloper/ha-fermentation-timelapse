@@ -6,7 +6,7 @@ The standalone web journal lives in [`webapp/`](webapp/); the Home Assistant plu
 
 The web journal has a persistent sidebar for the overview, sessions, measurement log, growth analysis, and recoverable trash. Create a session with a capture interval, pause/resume/finish it, change its interval, capture immediately, and upload existing photos manually. Measurements and sessions can be soft-deleted and restored. With growth analysis enabled, the app runs all three built-in image methods and displays their annotated results and relative-growth chart. Generate and download an MP4 timelapse from a session.
 
-Home Assistant is an optional camera and sensor bridge. Automatic interval captures request the configured camera and sensor readings; manual sessions and uploads work without HA. The saved annotated photo displays the measurement temperature, and the original photo and available EXIF metadata are preserved. Blink can request a fresh image via `blink.trigger_camera`. The API is available at `/api/sessions`, `/api/measurements`, and `/api/health`. The app version increments on each commit and is displayed in the UI; Coolify supplies the deployed commit and the Dockerfile generates the build date.
+The app connects directly to Blink with `blinkpy`, including its email/SMS verification flow; it does not need Home Assistant or HA entities. Enter the Blink account in the sidebar after deployment. The app persists the refresh token under `/data`, keeps the password out of persistent storage, requests interval snapshots directly, and records the camera's temperature, Wi-Fi signal, battery and motion/armed states. The saved annotated photo displays the measurement temperature, and the original photo and available EXIF metadata are preserved. Manual sessions and uploads also work without a Blink connection. The API is available at `/api/blink`, `/api/sessions`, `/api/measurements`, and `/api/health`. The app version increments on each commit and is displayed in the UI; Coolify supplies the deployed commit and the Dockerfile generates the build date.
 
 See the step-by-step [Coolify deployment tutorial](docs/tutorial-coolify.md), [deployment reference](docs/web-deployment.md), [architecture](docs/web-architecture.md), and [development guide](docs/web-development.md). Repository conventions and the local version-bump commit hook are described in [AGENTS.md](AGENTS.md).
 
@@ -21,7 +21,7 @@ npm run web:test
 npm run web:lint
 ```
 
-To run locally, start the API with `uvicorn main:app --app-dir webapp/backend --reload` and set `DATA_DIR` to a writable directory. The web app has no separate CI/CD workflow; Coolify builds the root Dockerfile directly. The existing Home Assistant workflow is left as-is for the plugin ZIP.
+To run locally, start the API with `uvicorn main:app --app-dir webapp/backend --reload` and set `DATA_DIR` to a writable directory. Coolify builds the root Dockerfile directly. There are no GitHub Actions workflows; build the Home Assistant plugin ZIP locally with `npm run package`.
 
 Home Assistant custom integration (`fermentation_timelapse`) for capturing timestamped fermentation camera sessions.
 
@@ -55,4 +55,4 @@ uv run python -m pytest -q
 uv run ruff check custom_components tests
 ```
 
-`npm run package` builds the Lit frontend and writes `ha-fermentation-timelapse.zip`. CI runs these checks plus hassfest and HACS validation. See [SPEC.md](SPEC.md), [PLAN.md](PLAN.md), and [technical architecture](docs/architecture.md). Real Blink and Home Assistant OS/Container hardware tests remain pending.
+`npm run package` builds the Lit frontend and writes `ha-fermentation-timelapse.zip`. Run linting, tests, and validation locally with the commands above. See [SPEC.md](SPEC.md), [PLAN.md](PLAN.md), and [technical architecture](docs/architecture.md). Real Blink and Home Assistant OS/Container hardware checks remain manual.

@@ -8,9 +8,6 @@ import re
 import sqlite3
 import uuid
 import asyncio
-import urllib.error
-import urllib.parse
-import urllib.request
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -21,6 +18,7 @@ from fastapi.responses import FileResponse
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from PIL import Image, ImageDraw, ImageFont
+from blink_client import BlinkConnectionError, BlinkService
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 DB_PATH = DATA_DIR / "fermentation.sqlite3"
@@ -38,29 +36,24 @@ try:
     BUILD_DATE = (Path(__file__).parent / "build-date.txt").read_text(encoding="utf-8").strip()
 except OSError:
     BUILD_DATE = "unknown"
+
+blink_service = BlinkService(DATA_DIR)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     migrate()
+    await blink_service.start()
     scheduler = asyncio.create_task(session_scheduler())
     try:
         yield
     finally:
         scheduler.cancel()
         await asyncio.gather(scheduler, return_exceptions=True)
+        await blink_service.close()
 
 
 app = FastAPI(title="Fermentation Journal", version=APP_VERSION, lifespan=lifespan)
-HA_ENTITIES = {
-    "temperature": os.getenv("HA_TEMPERATURE_ENTITY", ""),
-    "humidity": os.getenv("HA_HUMIDITY_ENTITY", ""),
-    "wifi": os.getenv("HA_WIFI_ENTITY", ""),
-    "battery": os.getenv("HA_BATTERY_ENTITY", ""),
-    "pressure": os.getenv("HA_PRESSURE_ENTITY", ""),
-}
-
-
-def ha_configured() -> bool:
-    return bool(os.getenv("HA_URL") and os.getenv("HA_TOKEN") and os.getenv("HA_CAMERA_ENTITY"))
 
 
 def connect() -> sqlite3.Connection:
@@ -106,7 +99,7 @@ def migrate() -> None:
 async def session_scheduler():
     """Run due captures for active sessions; Coolify restarts recover from SQLite state."""
     while True:
-        if ha_configured():
+        if blink_service.status()["connected"]:
             now = datetime.now(timezone.utc)
             with connect() as db:
                 due = db.execute(
@@ -115,7 +108,7 @@ async def session_scheduler():
                 ).fetchall()
             for session in due:
                 try:
-                    await capture_from_home_assistant(session["id"])
+                    await capture_from_blink(session["id"])
                     next_capture = (datetime.now(timezone.utc) + timedelta(seconds=session["interval_seconds"])).isoformat()
                     with connect() as db:
                         db.execute("UPDATE sessions SET next_capture_at=?,last_error=NULL WHERE id=? AND status='running'", (next_capture, session["id"]))
@@ -129,118 +122,75 @@ async def session_scheduler():
 @app.get("/api/health")
 def health():
     return {"status": "ok", "version": APP_VERSION, "commit": GIT_COMMIT, "build_date": BUILD_DATE,
-            "home_assistant_configured": ha_configured()}
+            "blink_connected": blink_service.status()["connected"]}
 
 
-@app.get("/api/home-assistant")
-def home_assistant_status():
-    return {"configured": ha_configured(), "entities": {key: value for key, value in HA_ENTITIES.items() if value}}
+class BlinkLogin(BaseModel):
+    username: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=1, max_length=512)
 
 
-def ha_request(
-    path: str,
-    accept: str = "application/json",
-    method: str = "GET",
-    json_body: dict | None = None,
-) -> tuple[bytes, str]:
-    base = os.getenv("HA_URL", "").rstrip("/")
-    if not base.startswith(("http://", "https://")):
-        raise HTTPException(503, "Configureu HA_URL amb l’adreça de Home Assistant")
-    token = os.getenv("HA_TOKEN", "")
-    if not token:
-        raise HTTPException(503, "Configureu HA_TOKEN a Coolify")
-    url = f"{base}{path}"
-    headers = {"Authorization": f"Bearer {token}", "Accept": accept}
-    body = None
-    if json_body is not None:
-        headers["Content-Type"] = "application/json"
-        body = json.dumps(json_body).encode("utf-8")
-    request = urllib.request.Request(url, data=body, headers=headers, method=method)
+class BlinkTwoFactorCode(BaseModel):
+    code: str = Field(default="", max_length=32)
+
+
+class BlinkCameraSelection(BaseModel):
+    name: str = Field(min_length=1, max_length=255)
+
+
+@app.get("/api/blink/status")
+def blink_status():
+    return blink_service.status()
+
+
+@app.post("/api/blink/login")
+async def blink_login(body: BlinkLogin):
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            return response.read(16 * 1024 * 1024 + 1), response.headers.get("Content-Type", "")
-    except urllib.error.HTTPError as exc:
-        raise HTTPException(502, f"Home Assistant ha respost amb HTTP {exc.code}") from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise HTTPException(502, "No s’ha pogut connectar amb Home Assistant") from exc
+        return await blink_service.login(body.username, body.password)
+    except BlinkConnectionError as exc:
+        raise HTTPException(401, str(exc)) from exc
 
 
-@app.post("/api/home-assistant/capture", status_code=201)
-async def capture_from_home_assistant(session_id: str | None = None):
-    if not ha_configured():
-        raise HTTPException(503, "Configureu HA_URL, HA_TOKEN i HA_CAMERA_ENTITY a Coolify")
+@app.post("/api/blink/2fa")
+async def blink_two_factor(body: BlinkTwoFactorCode):
+    try:
+        return await blink_service.verify_2fa(body.code)
+    except BlinkConnectionError as exc:
+        raise HTTPException(401, str(exc)) from exc
 
-    def fetch_capture():
-        camera = os.getenv("HA_CAMERA_ENTITY", "")
-        trigger_service = os.getenv("HA_CAMERA_TRIGGER_SERVICE", "").strip()
-        if trigger_service:
-            parts = trigger_service.split(".")
-            if len(parts) != 2 or not all(part.replace("_", "").isalnum() for part in parts):
-                raise HTTPException(503, "HA_CAMERA_TRIGGER_SERVICE ha de tenir el format domini.servei")
-            domain, service = parts
-            ha_request(
-                f"/api/services/{urllib.parse.quote(domain, safe='')}/{urllib.parse.quote(service, safe='')}",
-                "application/json",
-                method="POST",
-                json_body={"entity_id": camera},
-            )
-        image_bytes, content_type = ha_request(
-            f"/api/camera_proxy/{urllib.parse.quote(camera, safe='')}", "image/*"
-        )
-        if len(image_bytes) > 15 * 1024 * 1024:
-            raise HTTPException(413, "La imatge de Home Assistant supera els 15 MB")
-        states, _ = ha_request("/api/states")
-        try:
-            state_rows = json.loads(states)
-        except json.JSONDecodeError as exc:
-            raise HTTPException(502, "Home Assistant ha retornat estats invàlids") from exc
-        by_entity = {row.get("entity_id"): row for row in state_rows if isinstance(row, dict)}
-        values: dict[str, float | None] = {}
-        sampled: dict[str, object] = {}
-        wifi_ssid = ""
-        for key, entity_id in HA_ENTITIES.items():
-            if not entity_id or entity_id not in by_entity:
-                values[key] = None
-                continue
-            row = by_entity[entity_id]
-            state = row.get("state", "")
-            attrs = row.get("attributes", {})
-            if key == "wifi" and isinstance(attrs, dict):
-                wifi_ssid = str(attrs.get("ssid", attrs.get("network_name", "")))
-            try:
-                values[key] = float(state)
-            except (TypeError, ValueError):
-                values[key] = None
-            sampled[entity_id] = {"state": state, "attributes": attrs, "last_changed": row.get("last_changed"), "last_updated": row.get("last_updated")}
-        temperature = values.get("temperature")
-        temperature_entity = HA_ENTITIES.get("temperature", "")
-        temperature_sample = sampled.get(temperature_entity, {})
-        temperature_attributes = temperature_sample.get("attributes", {}) if isinstance(temperature_sample, dict) else {}
-        temperature_unit = temperature_attributes.get("unit_of_measurement", "") if isinstance(temperature_attributes, dict) else ""
-        if temperature is not None and temperature_unit.strip().lower() in {"°f", "f", "fahrenheit"}:
-            temperature = (temperature - 32) * 5 / 9
-            values["temperature"] = temperature
-        if temperature is None:
-            raise HTTPException(422, "La temperatura configurada no té una lectura numèrica")
-        from io import BytesIO
-        from starlette.datastructures import UploadFile as StarletteUploadFile
-        image = StarletteUploadFile(filename=f"{camera}.jpg", file=BytesIO(image_bytes), headers={"content-type": content_type})
-        return temperature, values, sampled, wifi_ssid, image
 
-    temperature, values, sampled, wifi_ssid, image = await asyncio.to_thread(fetch_capture)
-    data = {
-        "temperature": str(temperature),
-        "humidity": "" if values.get("humidity") is None else str(values["humidity"]),
-        "wifi_signal": "" if values.get("wifi") is None else str(values["wifi"]),
-        "battery": "" if values.get("battery") is None else str(values["battery"]),
-        "pressure": "" if values.get("pressure") is None else str(values["pressure"]),
-        "wifi_ssid": wifi_ssid, "measured_at": datetime.now(timezone.utc).isoformat(),
-        "notes": "Captura automàtica de Home Assistant", "sensors_json": json.dumps(sampled),
-    }
-    # Delegate to the same validation, original-image storage and temperature-overlay path as manual entries.
+@app.put("/api/blink/camera")
+def blink_camera(body: BlinkCameraSelection):
+    try:
+        return blink_service.select_camera(body.name)
+    except BlinkConnectionError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.delete("/api/blink/connection")
+async def blink_disconnect():
+    return await blink_service.disconnect()
+
+
+@app.post("/api/blink/capture", status_code=201)
+async def capture_from_blink(session_id: str | None = None):
+    try:
+        capture = await blink_service.capture()
+    except BlinkConnectionError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    from io import BytesIO
+    from starlette.datastructures import UploadFile as StarletteUploadFile
+
+    image = StarletteUploadFile(
+        filename=capture["filename"],
+        file=BytesIO(capture["image"]),
+        headers={"content-type": "image/jpeg"},
+    )
+    measured = datetime.now(timezone.utc).isoformat()
+    sensors = {f"blink.{key}": value for key, value in capture["sensors"].items()}
     return await create_measurement(
-        temperature, values.get("humidity"), values.get("wifi"), wifi_ssid, values.get("battery"),
-        values.get("pressure"), data["measured_at"], data["notes"], data["sensors_json"], image, session_id,
+        capture["temperature"], None, capture["wifi_signal"], "", capture["battery"], None,
+        measured, "Captura directa de Blink", json.dumps(sensors, ensure_ascii=False), image, session_id,
     )
 
 
@@ -266,14 +216,14 @@ def serialize(row):
 
 class SessionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    interval_seconds: int = Field(default=300, ge=10, le=86400)
+    interval_seconds: int = Field(default=300, ge=60, le=86400)
     measure_growth: bool = True
     growth_method: str = "all"
 
 
 class SessionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
-    interval_seconds: int | None = Field(default=None, ge=10, le=86400)
+    interval_seconds: int | None = Field(default=None, ge=60, le=86400)
     measure_growth: bool | None = None
     growth_method: str | None = None
 
@@ -319,11 +269,11 @@ async def create_session(body: SessionCreate):
             raise HTTPException(409, "Finish or pause the running session before starting another")
         db.execute(
             "INSERT INTO sessions (id,name,status,interval_seconds,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at) VALUES (?,?, 'running', ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
-            (session_id, body.name.strip(), body.interval_seconds, int(body.measure_growth), body.growth_method, now.isoformat(), now.isoformat() if ha_configured() else None, now.isoformat()),
+            (session_id, body.name.strip(), body.interval_seconds, int(body.measure_growth), body.growth_method, now.isoformat(), now.isoformat() if blink_service.status()["connected"] else None, now.isoformat()),
         )
-    if ha_configured():
+    if blink_service.status()["connected"]:
         try:
-            await capture_from_home_assistant(session_id)
+            await capture_from_blink(session_id)
             next_at = (datetime.now(timezone.utc) + timedelta(seconds=body.interval_seconds)).isoformat()
             with connect() as db:
                 db.execute("UPDATE sessions SET next_capture_at=? WHERE id=?", (next_at, session_id))
@@ -401,7 +351,7 @@ async def capture_session(session_id: str):
         row = db.execute("SELECT interval_seconds,status FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Session not found")
-    measurement = await capture_from_home_assistant(session_id)
+    measurement = await capture_from_blink(session_id)
     if row["status"] == "running":
         next_at = (datetime.now(timezone.utc) + timedelta(seconds=row["interval_seconds"])).isoformat()
         with connect() as db:

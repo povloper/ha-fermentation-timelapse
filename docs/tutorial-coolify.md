@@ -9,7 +9,6 @@ Cal tenir:
 - Un servidor afegit a Coolify, amb Coolify i el seu proxy operatius.
 - Accés a GitHub des de Coolify mitjançant una GitHub App, una deploy key o una URL pública.
 - Un domini que apunti al servidor si vols obrir la web amb HTTPS.
-- (Opcional) Una instància Home Assistant accessible des del servidor Coolify i un token d’accés de llarga durada.
 
 **La web encara no té inici de sessió propi.** Deixa-la només en una xarxa privada/VPN o protegeix l’accés al domini amb una capa d’autenticació, com Cloudflare Access. No la deixis oberta a Internet sense protecció: qualsevol persona que hi pugui entrar podria veure registres i crear-ne de nous.
 
@@ -62,47 +61,36 @@ A partir d’aquí, cada push a `main` inicia un desplegament i Coolify construe
 
 La versió ve de `webapp/frontend/package.json` i es mostra a la UI. El hook local la puja a cada commit. `/api/health` informa també el commit desplegat (variable integrada `SOURCE_COMMIT`) i la data UTC generada pel Dockerfile. No afegeixis variables manuals `APP_VERSION`, `GIT_COMMIT` ni `BUILD_DATE` a Coolify.
 
-## 6. (Opcional) Connecta Home Assistant
+## 6. Connecta Blink directament
 
-Sense aquestes variables, la web continua funcionant amb entrada manual. Les captures automàtiques Blink passen per Home Assistant: aquesta web no es connecta directament al compte ni a l’API de Blink. Cal tenir a Home Assistant una entitat de càmera Blink (per exemple, la integració Blink o Blink Plus) i qualsevol sensor de temperatura/senyals que vulguis registrar. Per habilitar el botó **Captura HA**:
+No cal configurar Home Assistant ni afegir variables d’entorn per a Blink. Després del primer desplegament:
 
-1. A Home Assistant, crea un token de llarga durada des del perfil de l’usuari.
-2. A Coolify, a **Environment Variables**, afegeix les variables següents com a **Runtime only** (no disponibles durant el build):
+1. Obre el domini de l’aplicació i prem **Connecta Blink** a la barra lateral.
+2. Introdueix el correu i la contrasenya del compte Blink.
+3. Si Blink envia un codi per correu o SMS, introdueix-lo al pas de verificació.
+4. Si tens més d’una càmera, selecciona la que vols fer servir.
 
-   | Variable | Exemple | Necessària |
-   | --- | --- | --- |
-   | `HA_URL` | `http://homeassistant:8123` | Sí |
-   | `HA_TOKEN` | token de Home Assistant | Sí; marca’l com a secret/locked a Coolify |
-   | `HA_CAMERA_ENTITY` | `camera.fermentador` | Sí |
-   | `HA_CAMERA_TRIGGER_SERVICE` | `blink.trigger_camera` | Per Blink; demana una imatge nova abans de llegir-la |
-   | `HA_TEMPERATURE_ENTITY` | `sensor.fermentador_temperature` | Sí |
-   | `HA_HUMIDITY_ENTITY` | `sensor.fermentador_humidity` | No |
-   | `HA_WIFI_ENTITY` | `sensor.camera_wifi_signal` | No |
-   | `HA_BATTERY_ENTITY` | `sensor.camera_battery` | No |
-   | `HA_PRESSURE_ENTITY` | `sensor.room_pressure` | No |
+La contrasenya només es fa servir durant l’inici de sessió. El token de renovació queda desat a `/data/blink_auth.json`, amb permisos restringits, perquè la connexió sobrevisqui als redeploys. La contrasenya no es desa. Pots desconnectar Blink des del mateix modal; això elimina el token del volum.
 
-3. Assegura’t que el servidor/contenidor de Coolify pot arribar a `HA_URL`. El nom `homeassistant` només funcionarà si aquesta adreça és resoluble des del contenidor; si no, utilitza una adreça IP o hostname accessible. El sensor Wi‑Fi ha de tenir un estat numèric en dBm; si exposa l’SSID com a atribut `ssid` o `network_name`, també es desa.
-4. Desa les variables. El token es queda al backend i no s’envia al navegador.
-
-Per a Blink, configura `HA_CAMERA_TRIGGER_SERVICE=blink.trigger_camera`. La captura demana primer una imatge nova a HA, obté la fotografia de `camera_proxy` i després llegeix els sensors perquè temperatura i Wi‑Fi tinguin l’oportunitat d’actualitzar-se. Sense aquest valor, només consulta la imatge actual disponible a la càmera. La temperatura principal i la inscripció de la foto es guarden en °C; si el sensor Blink de HA la retorna en °F, l’app la converteix i conserva el valor/unitat originals dins de les dades del sensor. L’original, l’EXIF disponible i els atributs dels sensors també es guarden juntament amb la mesura.
+La captura directa fa servir blinkpy (la mateixa llibreria que fa servir la integració Blink de Home Assistant). Les sessions automàtiques i **Captura ara** demanen la imatge directament a Blink. L’interval mínim és d’un minut; deixa més temps entre captures quan puguis per reduir les activacions de la càmera i les peticions al servei.
 
 ## 7. Desplega
 
 1. Prem **Deploy** per fer el primer desplegament.
-2. Obre **Deployment Logs** i espera que acabin les etapes `frontend-build`, `backend-build` i `runtime` sense errors.
-3. En endavant, cada push a `main` inicia el desplegament automàtic. Si només has canviat variables `HA_*`, reinicia/recrea el contenidor perquè són de runtime.
+2. Obre **Deployment Logs** i espera que acabin les etapes frontend-build, backend-build i runtime sense errors.
+3. En endavant, cada push a `main` inicia el desplegament automàtic.
 
 El primer desplegament crea l’esquema SQLite automàticament durant l’arrencada. No cal executar migracions manualment.
 
 ## 8. Comprova que funciona
 
-1. Obre `https://fermenta.exemple.cat/api/health`. La resposta ha d’incloure `"status":"ok"`, la versió, el commit i la data de build.
+1. Obre `/api/health` al domini. La resposta ha d’incloure `status: ok`, la versió, el commit, la data de build i `blink_connected`.
 2. Obre el domini arrel i comprova que al peu de pàgina apareix la versió actual de la web.
-3. Desa una mesura manual amb una fotografia. Comprova que apareix a l’historial, amb temperatura i la foto anotada.
-4. Si has configurat Home Assistant, comprova que apareix **Captura HA** i fes una captura de prova.
-5. Redeploya una vegada i comprova que els registres i les imatges continuen a l’historial. Això valida que `/data` és persistent.
+3. Connecta Blink des de la sidebar. La connexió ha d’aparèixer activa i la càmera seleccionada.
+4. Crea una sessió i comprova que es desa una captura directa de Blink. Revisa la temperatura en °C, el senyal Wi-Fi, la bateria i els altres estats disponibles.
+5. Redeploya una vegada i comprova que tant els registres com la connexió Blink es mantenen. Això valida que /data és persistent.
 
-Si el domini no carrega, revisa que **Ports Exposes** sigui `8000`, que el DNS apunti al servidor i que els logs mostrin Uvicorn escoltant a `0.0.0.0:8000`. Si la salut respon però la UI falla, consulta els logs del contenidor i comprova que l’etapa frontend ha generat els assets. Si HA falla, verifica les entitats, el token i la connectivitat de xarxa des del servidor Coolify.
+Si el domini no carrega, revisa que **Ports Exposes** sigui 8000, que el DNS apunti al servidor i que els logs mostrin Uvicorn escoltant a `0.0.0.0:8000`. Si Blink demana un codi nou o el token caduca, torna a connectar el compte des del modal Blink.
 
 ## Referències oficials de Coolify
 
