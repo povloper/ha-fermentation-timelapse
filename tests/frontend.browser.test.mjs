@@ -170,6 +170,8 @@ test('growth chart renders visible HTML points and lines for reliable measuremen
   await panel.updateComplete;
   assert.equal(panel.shadowRoot.querySelectorAll('.growth-point').length, 6);
   assert.equal(panel.shadowRoot.querySelectorAll('.growth-line').length, 3);
-  assert.match(panel.shadowRoot.querySelector('.growth-y-labels').textContent, /x1\.\d+/);
+  assert.match(panel.shadowRoot.querySelector('.growth-y-labels').textContent, /x1\.00/);
+  assert.doesNotMatch(panel.shadowRoot.querySelector('.growth-y-labels').textContent, /x0\./);
+  assert.match(panel.shadowRoot.querySelector('.growth-line').getAttribute('style'), /width:.*%;transform:rotate/);
   panel.remove();
 });

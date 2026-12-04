@@ -167,7 +167,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                     "name": "fermentation-timelapse-panel",
                     # The cache key must change with each release. HA's frontend can
                     # keep custom panel modules in its module cache across reloads.
-                    "module_url": "/fermentation_timelapse/fermentation-timelapse.js?v=0.2.15",
+                    "module_url": "/fermentation_timelapse/fermentation-timelapse.js?v=0.2.16",
                 }
             },
             require_admin=False,

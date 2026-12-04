@@ -1,3 +1,7 @@
+## 0.2.16
+
+- Start the visible-height chart axis at x1.00 and draw the series lines above, rather than underneath, the point markers.
+
 ## 0.2.15
 
 - Render the growth chart with responsive HTML/CSS marks instead of SVG primitives so Home Assistant consistently paints the curves and points.
