@@ -33,7 +33,7 @@ SQLite migrations execute on startup and are also called from the container comm
 
 ## Sessions, analysis, and timelapse
 
-The web app owns the full session lifecycle: create, pause, resume, finish, change the capture interval, capture now, and soft-delete or restore. Only one session can run at a time. When Blink is connected, a backend scheduler requests a new photo and sensor snapshot on each interval. When it is not connected, users can still create sessions and upload existing photos and readings manually. Session records and measurement records use `deleted_at` for recoverable deletion. Deleting a session hides its active measurements too; restoring that session restores those linked records while preserving individually deleted measurements.
+The web app owns the full session lifecycle: create, pause, resume, finish, change the capture interval and image rotation, capture now, and soft-delete or restore. Rotation is stored per session; rotated JPEG derivatives, analysis frames, and timelapse frames follow it while the uploaded/captured original remains untouched. Only one session can run at a time. When Blink is connected, a backend scheduler requests a new photo and sensor snapshot on each interval. When it is not connected, users can still create sessions and upload existing photos and readings manually. Session records and measurement records use `deleted_at` for recoverable deletion. Deleting a session hides its active measurements too; restoring that session restores those linked records while preserving individually deleted measurements.
 
 Session photos are normalized to JPEG under `/data/sessions/<session-id>/captures/`; the original upload and temperature-annotated derivative remain under `/data/measurements/`. When growth measurement is enabled, each photo is processed with the three built-in classical detectors (`brightness_threshold`, `brightness_edge`, and `bright_pixels`). Versioned results and annotated frames live under `/data/web/analysis/<session-id>/<algorithm-version>/`. Users can re-run analysis from the growth view.
 
@@ -43,13 +43,14 @@ The session page can generate an MP4 timelapse with a timestamp, elapsed-time, a
 
 - `GET /api/health`: app version, Git commit, build date, and Blink connection status.
 - `GET /api/blink/status`: connection, 2FA state, selected camera, and available camera names.
+- `POST /api/blink/preview`: request an uncatalogued test photo from the selected camera; uses the normal snapshot throttle.
 - `POST /api/blink/login`, `POST /api/blink/2fa`: connect and complete Blink verification.
 - `PUT /api/blink/camera`, `DELETE /api/blink/connection`: select camera or disconnect.
 - `POST /api/blink/capture`: capture directly from Blink.
 - `GET /api/measurements`: measurements, newest first.
 - `POST /api/measurements`: multipart manual measurement and optional image.
 - `GET /api/sessions`: session list and capture status.
-- `POST /api/sessions`: start a session; `PATCH` updates its name and interval.
+- `POST /api/sessions`: start a session; `PATCH` updates its name, interval, and image rotation.
 - `POST /api/sessions/{id}/pause`, `/resume`, `/finish`, `/capture`, `/analysis`, `/video`.
 - `DELETE /api/sessions/{id}` and `DELETE /api/measurements/{id}` soft-delete records; matching `/restore` actions recover them.
 - `GET /api/sessions/{id}/analysis` and `/video`: read the selected analysis or download the MP4.

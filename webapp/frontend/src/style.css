@@ -67,3 +67,22 @@ body{font-size:14px;color:#1f2c23}
 @media(max-width:520px){.page-title h1{font-size:34px}.section-heading h2{font-size:24px}.sidebar nav button{font-size:12px}.topbar .primary-button{font-size:11px}.hero-copy h2{font-size:37px}.tile-info h3{font-size:18px}}
 .connection-button{width:100%;text-align:left;color:#f4f2e9;font:inherit;cursor:pointer}.connection-button>div{flex:1}.connection-button>svg{color:#c1cebf;flex:none}.notice button{border:0;background:transparent;color:#385740;font-weight:750;text-decoration:underline;padding:0}.blink-top-button{white-space:nowrap;max-width:250px;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:760px){.blink-top-button{display:inline-flex;max-width:140px;padding-inline:8px;font-size:10px}.top-actions{gap:5px}}
+.topbar{position:sticky;top:0;z-index:4;flex:none;box-shadow:0 3px 12px #253b3008}
+.side-label{display:none}
+.sidebar-foot{justify-content:flex-end;font-size:12px;font-weight:700;letter-spacing:0;padding-top:15px}
+.sidebar nav{margin-top:7px}
+.page-title{margin-bottom:26px}
+.page-title h1{margin:0}
+.input-suffix,.rotation-control{display:flex;align-items:center;position:relative}
+.input-suffix input{padding-right:76px!important}
+.input-suffix span{position:absolute;right:13px;color:#516453;font-size:13px;font-weight:650;pointer-events:none}
+.rotation-control{gap:9px;border:1px solid #dfe3d9;border-radius:6px;background:#fffefa;padding-left:12px;color:#45614b}
+.rotation-control:focus-within{border-color:#829980;box-shadow:0 0 0 3px #78927520}
+.rotation-control select{border:0!important;box-shadow:none!important;background:transparent!important;padding-left:0!important}
+.blink-preview{overflow:hidden;border:1px solid var(--line);border-radius:8px;background:#e8e9df}
+.blink-preview img{display:block;width:100%;max-height:390px;object-fit:contain;background:#26352b}
+.blink-preview span{display:block;padding:9px 12px;color:#536153;font-size:12px;font-weight:650}
+.blink-preview+small{font-size:11px;color:#586458;line-height:1.45}
+.warning-banner{font-size:13px;line-height:1.5;font-weight:600}
+.trash-card h3{margin-top:14px}
+@media(max-width:760px){.topbar{position:sticky;top:0}.page-title{margin-bottom:20px}}

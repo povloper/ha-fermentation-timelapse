@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from PIL import Image, ImageDraw, ImageFont
@@ -90,10 +90,14 @@ def migrate() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_measurements_session ON measurements(session_id, measured_at)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status, next_capture_at)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_measurements_time ON measurements(measured_at DESC)")
+        session_columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
+        if "rotation_degrees" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN rotation_degrees INTEGER NOT NULL DEFAULT 0")
         db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (1, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (2, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (3, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (4, ?)", (datetime.now(timezone.utc).isoformat(),))
 
 
 async def session_scheduler():
@@ -136,6 +140,15 @@ class BlinkTwoFactorCode(BaseModel):
 
 class BlinkCameraSelection(BaseModel):
     name: str = Field(min_length=1, max_length=255)
+
+
+@app.post("/api/blink/preview")
+async def blink_preview():
+    try:
+        capture = await blink_service.capture()
+    except BlinkConnectionError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return Response(content=capture["image"], media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/blink/status")
@@ -217,6 +230,7 @@ def serialize(row):
 class SessionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     interval_seconds: int = Field(default=300, ge=60, le=86400)
+    rotation_degrees: int = Field(default=0, ge=0, le=270)
     measure_growth: bool = True
     growth_method: str = "all"
 
@@ -224,6 +238,7 @@ class SessionCreate(BaseModel):
 class SessionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     interval_seconds: int | None = Field(default=None, ge=60, le=86400)
+    rotation_degrees: int | None = Field(default=None, ge=0, le=270)
     measure_growth: bool | None = None
     growth_method: str | None = None
 
@@ -261,6 +276,8 @@ async def create_session(body: SessionCreate):
         raise HTTPException(422, "El nom de la sessió no pot estar buit")
     if body.growth_method not in {"all", "brightness_threshold", "brightness_edge", "bright_pixels"}:
         raise HTTPException(422, "Unknown growth method")
+    if body.rotation_degrees not in {0, 90, 180, 270}:
+        raise HTTPException(422, "Rotation must be 0, 90, 180 or 270 degrees")
     session_id = uuid.uuid4().hex
     now = datetime.now(timezone.utc)
     with connect() as db:
@@ -268,8 +285,8 @@ async def create_session(body: SessionCreate):
         if running:
             raise HTTPException(409, "Finish or pause the running session before starting another")
         db.execute(
-            "INSERT INTO sessions (id,name,status,interval_seconds,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at) VALUES (?,?, 'running', ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
-            (session_id, body.name.strip(), body.interval_seconds, int(body.measure_growth), body.growth_method, now.isoformat(), now.isoformat() if blink_service.status()["connected"] else None, now.isoformat()),
+            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at) VALUES (?,?, 'running', ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
+            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, int(body.measure_growth), body.growth_method, now.isoformat(), now.isoformat() if blink_service.status()["connected"] else None, now.isoformat()),
         )
     if blink_service.status()["connected"]:
         try:
@@ -293,6 +310,8 @@ def update_session(session_id: str, body: SessionUpdate):
         raise HTTPException(400, "No session fields supplied")
     if "growth_method" in changes and changes["growth_method"] not in {"all", "brightness_threshold", "brightness_edge", "bright_pixels"}:
         raise HTTPException(422, "Unknown growth method")
+    if "rotation_degrees" in changes and changes["rotation_degrees"] not in {0, 90, 180, 270}:
+        raise HTTPException(422, "Rotation must be 0, 90, 180 or 270 degrees")
     with connect() as db:
         row = db.execute("SELECT * FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
         if row is None:
@@ -539,6 +558,15 @@ async def create_measurement(
         raise HTTPException(422, "Invalid measured_at timestamp") from exc
     record_id = uuid.uuid4().hex
     original_name = annotated_name = session_frame = None
+    rotation_degrees = 0
+    frame_number = None
+    if session_id:
+        with connect() as db:
+            session = db.execute("SELECT id,rotation_degrees FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
+            if session is None:
+                raise HTTPException(404, "Session not found")
+            rotation_degrees = session["rotation_degrees"] or 0
+            frame_number = db.execute("SELECT COUNT(*) FROM measurements WHERE session_id=?", (session_id,)).fetchone()[0] + 1
     if image and image.filename:
         payload = await image.read()
         if len(payload) > 15 * 1024 * 1024:
@@ -568,17 +596,13 @@ async def create_measurement(
         extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif", "TIFF": ".tiff"}.get(image_format.upper(), ".img")
         original_name, annotated_name = f"{record_id}{extension}", f"{record_id}-annotated.jpg"
         (IMAGE_DIR / original_name).write_bytes(payload)
+        rotated = original.rotate(rotation_degrees, expand=True) if rotation_degrees else original.copy()
         if session_id:
-            with connect() as db:
-                session = db.execute("SELECT id FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
-                if session is None:
-                    raise HTTPException(404, "Session not found")
-                frame_number = db.execute("SELECT COUNT(*) FROM measurements WHERE session_id=?", (session_id,)).fetchone()[0] + 1
             measured_dt = datetime.fromisoformat(measured.replace("Z", "+00:00")).astimezone(timezone.utc)
             session_frame = f"{frame_number:06d}_{measured_dt.strftime('%Y%m%d_%H%M%S')}.jpg"
             frame_dir = DATA_DIR / "sessions" / session_id / "captures"
             frame_dir.mkdir(parents=True, exist_ok=True)
-            original.save(frame_dir / session_frame, "JPEG", quality=94)
+            rotated.save(frame_dir / session_frame, "JPEG", quality=94)
         extra["_image"] = {
             "filename": image.filename,
             "content_type": image.content_type,
@@ -588,7 +612,7 @@ async def create_measurement(
             "height": image_height,
             "exif": image_exif,
         }
-        annotated = original.copy()
+        annotated = rotated.copy()
         draw = ImageDraw.Draw(annotated, "RGBA")
         label = f"{temperature:.1f} °C"
         font = ImageFont.load_default(size=max(18, annotated.width // 28))
