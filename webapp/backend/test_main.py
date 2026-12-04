@@ -126,6 +126,30 @@ def test_analysis_source_state_keeps_deleted_annotations_but_excludes_them_from_
     assert result["stale"] is True
 
 
+def test_growth_analysis_reads_results_created_before_deleted_frame_archive(tmp_path, monkeypatch):
+    import json
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
+    main.migrate()
+    session_id = "b" * 32
+    result_path = tmp_path / "web" / "analysis" / session_id / "1.0.0" / "results.json"
+    result_path.parent.mkdir(parents=True)
+    result_path.write_text(json.dumps({
+        "session_id": session_id,
+        "analysis_version": "1.0.0",
+        "status": "complete",
+        "processed_frames": 0,
+        "total_frames": 0,
+        "frames": [],
+    }))
+
+    response = main.get_growth_analysis(session_id)
+
+    assert response["analysis"]["frames"] == []
+    assert response["analysis"]["deleted_processed_frames"] == 0
+
+
 def test_reset_analysis_archives_deleted_frames_and_clears_active_reference(tmp_path):
     import growth
 

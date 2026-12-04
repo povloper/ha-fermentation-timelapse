@@ -464,8 +464,8 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
     frames = []
     active_processed = 0
     deleted_processed = 0
-    active_frames = analysis_result.get("frames", [])
-    archived_frames = analysis_result.get("deleted_frames", [])
+    active_frames = analysis_result.get("frames") or []
+    archived_frames = analysis_result.get("deleted_frames") or []
     archived_keys = {(frame.get("frame_id"), frame.get("file")) for frame in archived_frames}
     for frame in [*active_frames, *archived_frames]:
         item = dict(frame)
