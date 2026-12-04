@@ -14,7 +14,7 @@
 - SQLite and all uploaded/captured image files live under `DATA_DIR` (default `/data`). Do not put mutable application data in the repository or container image.
 - Apply schema changes through the startup migration function. Migrations must be safe to run on every process start and preserve existing records.
 - Measurement readings and arbitrary extra sensor samples belong in SQLite. Keep the untouched uploaded image and create a separate annotated derivative. The temperature annotation must stay visible on every image-backed measurement.
-- The web app authenticates directly to Blink with the pinned `blinkpy` library. Keep passwords transient, persist only refresh-token data under `/data`, retain the 2FA flow, and throttle snapshot requests. Home Assistant is not part of the web capture path.
+- The web app authenticates directly to Blink with pinned `blinkpy` and `curl_cffi` dependencies. Keep passwords transient, persist only refresh-token data under `/data`, retain the 2FA flow, and throttle snapshot requests. Preserve the Safari iOS TLS transport: Blink's OAuth edge rejects the standard `aiohttp` client fingerprint. Home Assistant is not part of the web capture path.
 - Keep algorithm versions in application code and data; do not make runtime behavior depend on an external version service.
 
 ## Versioning and commits

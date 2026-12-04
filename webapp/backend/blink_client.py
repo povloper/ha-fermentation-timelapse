@@ -8,9 +8,47 @@ import time
 from pathlib import Path
 from typing import Any
 
-import aiohttp
+from curl_cffi.requests import AsyncSession
 from blinkpy.auth import Auth, BlinkTwoFARequiredError
 from blinkpy.blinkpy import Blink
+
+
+class _CurlResponse:
+    """Adapt curl_cffi responses to the async response API expected by blinkpy."""
+
+    def __init__(self, response: Any):
+        self._response = response
+        self.status = response.status_code
+        self.headers = response.headers
+        self.reason = response.reason
+
+    async def text(self) -> str:
+        return self._response.text
+
+    async def json(self) -> Any:
+        return self._response.json()
+
+    async def read(self) -> bytes:
+        return self._response.content
+
+
+class _BlinkHTTPSession:
+    """Use a browser TLS fingerprint for Blink's OAuth-protected endpoints."""
+
+    def __init__(self):
+        self._session = AsyncSession(impersonate="safari18_0_ios")
+        self.closed = False
+
+    async def get(self, *args: Any, **kwargs: Any) -> _CurlResponse:
+        return _CurlResponse(await self._session.get(*args, **kwargs))
+
+    async def post(self, *args: Any, **kwargs: Any) -> _CurlResponse:
+        return _CurlResponse(await self._session.post(*args, **kwargs))
+
+    async def close(self) -> None:
+        if not self.closed:
+            self.closed = True
+            await self._session.close()
 
 
 class BlinkConnectionError(Exception):
@@ -24,7 +62,7 @@ class BlinkService:
         self.data_dir = data_dir
         self.auth_path = data_dir / "blink_auth.json"
         self.settings_path = data_dir / "blink_settings.json"
-        self._http: aiohttp.ClientSession | None = None
+        self._http: _BlinkHTTPSession | None = None
         self._blink: Blink | None = None
         self._lock = asyncio.Lock()
         self._state = "disconnected"
@@ -62,7 +100,7 @@ class BlinkService:
         self._blink = None
 
     async def _new_client(self, login_data: dict[str, Any]) -> Blink:
-        self._http = aiohttp.ClientSession()
+        self._http = _BlinkHTTPSession()
         client = Blink(refresh_rate=self.MIN_SNAPSHOT_INTERVAL, session=self._http)
         client.auth = Auth(
             login_data=login_data,
@@ -206,6 +244,7 @@ class BlinkService:
                     except Exception as exc:
                         self._state = "reauth_required"
                         self._last_error = self._safe_message(exc)
+                        await self._close_locked()
                         raise BlinkConnectionError(self._last_error) from exc
                 else:
                     raise BlinkConnectionError("Connecta el compte Blink abans de capturar.")

@@ -34,7 +34,7 @@ The repository configures `.githooks/pre-commit` locally. Every code or document
 - Add frontend components and behavior under `webapp/frontend/src/` and update TypeScript checks/tests as needed.
 - Add API behavior and persistence under `webapp/backend/`. Validate uploads and inputs at the API boundary.
 - Add or update idempotent SQLite migrations before changing persisted structures. Preserve previous records.
-- Keep session capture scheduling, interval edits, soft-delete/restore, growth analysis, and timelapse generation in the web app. Camera access uses the direct Blink client; do not reintroduce a Home Assistant bridge for web captures.
+- Keep session capture scheduling, interval edits, soft-delete/restore, growth analysis, and timelapse generation in the web app. Camera access uses `blinkpy` over the pinned `curl_cffi` Safari iOS transport because Blink's OAuth edge rejects standard `aiohttp` TLS fingerprints; do not reintroduce a Home Assistant bridge for web captures. Test both initial OAuth/2FA and persisted-token restore when updating either dependency.
 - Keep photos and database files under `DATA_DIR`; never write durable data into the application source tree.
 - Keep Blink passwords transient, persist only refresh-token data in `/data`, handle the two-factor login flow, serialize camera requests, and preserve manual sessions when Blink is disconnected.
 - Add tests for API behavior, persistence, uploaded image handling, and rendered temperature annotations.
