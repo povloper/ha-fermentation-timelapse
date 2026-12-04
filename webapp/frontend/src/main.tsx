@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, Archive, Camera, Check, ChevronRight, Circle, Clock3, Droplets, Film, Gauge, ImagePlus, MoreHorizontal, Pause, Play, Plus, RotateCcw, RotateCw, Settings2, Trash2, TrendingUp, Wifi, X } from 'lucide-react';
+import { Activity, Archive, Camera, Check, ChevronRight, Clock3, Droplets, Film, Gauge, ImagePlus, Minus, MoreHorizontal, Pause, Play, Plus, RotateCcw, RotateCw, Settings2, Trash2, TrendingUp, Wifi, X } from 'lucide-react';
 import './style.css';
 
 type Measurement = { id:string; session_id:string|null; measured_at:string; temperature:number; humidity:number|null; wifi_signal:number|null; wifi_ssid:string; battery:number|null; pressure:number|null; sensors:Record<string,any>; notes:string; image_annotated:string|null; image_original:string|null; deleted_at:string|null; deleted_by_session:number };
@@ -24,8 +24,8 @@ function Modal({title,onClose,children,wide=false}:{title:string;onClose:()=>voi
 }
 
 function RotationField({value,onChange}:{value:number;onChange:(degrees:number)=>void}){
- const Icon=value===90?RotateCcw:value===0?Circle:RotateCw;
- return <label>Rotació de la imatge<div className="rotation-control"><Icon size={18}/><select value={value} onChange={e=>onChange(Number(e.target.value))}><option value={0}>↻ Sense gir</option><option value={270}>↻ 90° a la dreta</option><option value={90}>↺ 90° a l’esquerra</option><option value={180}>⟳ 180°</option></select></div></label>
+ const Icon=value===0?Minus:value===90?RotateCcw:RotateCw;
+ return <label>Rotació de la imatge<div className="rotation-control"><Icon size={18}/><select value={value} onChange={e=>onChange(Number(e.target.value))}><option value={0}>− Sense gir</option><option value={270}>↻ 90° a la dreta</option><option value={90}>↺ 90° a l’esquerra</option><option value={180}>⟳ 180°</option></select></div></label>
 }
 
 function App(){
