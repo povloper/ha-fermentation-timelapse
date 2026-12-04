@@ -10,6 +10,7 @@ import asyncio
 import urllib.error
 import urllib.parse
 import urllib.request
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Annotated
@@ -29,7 +30,13 @@ except (OSError, ValueError):
 APP_VERSION = os.getenv("APP_VERSION") or _web_package.get("version", "0.1.0")
 GIT_COMMIT = os.getenv("GIT_COMMIT", "unknown")
 BUILD_DATE = os.getenv("BUILD_DATE", "unknown")
-app = FastAPI(title="Fermentation Journal", version=APP_VERSION)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    migrate()
+    yield
+
+
+app = FastAPI(title="Fermentation Journal", version=APP_VERSION, lifespan=lifespan)
 HA_ENTITIES = {
     "temperature": os.getenv("HA_TEMPERATURE_ENTITY", ""),
     "humidity": os.getenv("HA_HUMIDITY_ENTITY", ""),
@@ -61,11 +68,6 @@ def migrate() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_measurements_time ON measurements(measured_at DESC)")
         db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (1, ?)", (datetime.now(timezone.utc).isoformat(),))
-
-
-@app.on_event("startup")
-def startup() -> None:
-    migrate()
 
 
 @app.get("/api/health")
