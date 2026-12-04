@@ -20,7 +20,11 @@ ENV DATA_DIR=/data PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=backend-build /install /usr/local
 COPY --from=backend-build /app /app
-RUN useradd --system --uid 10001 app && mkdir -p /data && chown -R app:app /data
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 app \
+    && mkdir -p /data \
+    && chown -R app:app /data
 USER app
 VOLUME ["/data"]
 EXPOSE 8000

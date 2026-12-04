@@ -4,6 +4,7 @@
 
 - Node.js 22 or newer and npm.
 - Python 3.12 or newer.
+- FFmpeg for local MP4 timelapse generation (the production Docker image installs it).
 - For a container build, Docker or a Coolify builder.
 
 Install dependencies and run the local checks from the repository root:
@@ -32,6 +33,7 @@ The repository configures `.githooks/pre-commit` locally. Every code or document
 - Add frontend components and behavior under `webapp/frontend/src/` and update TypeScript checks/tests as needed.
 - Add API behavior and persistence under `webapp/backend/`. Validate uploads and inputs at the API boundary.
 - Add or update idempotent SQLite migrations before changing persisted structures. Preserve previous records.
+- Keep session capture scheduling, interval edits, soft-delete/restore, growth analysis, and timelapse generation in the web app. Home Assistant is an optional camera/sensor bridge.
 - Keep photos and database files under `DATA_DIR`; never write durable data into the application source tree.
 - When changing Home Assistant support, keep tokens server-side, test missing/invalid entities, unavailable HA, and failed camera reads, and retain the manual workflow.
 - Add tests for API behavior, persistence, uploaded image handling, and rendered temperature annotations.
