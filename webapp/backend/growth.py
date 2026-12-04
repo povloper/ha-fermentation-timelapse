@@ -10,7 +10,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from storage import write_metadata
 
@@ -191,11 +191,33 @@ def _frame_digest(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _orientation_to_match(path: Path, reference_path: Path) -> int:
+    """Find the right-angle rotation that matches the session's displayed photo."""
+    try:
+        with Image.open(path) as source_file, Image.open(reference_path) as reference_file:
+            source = source_file.convert("RGB")
+            reference = reference_file.convert("RGB")
+        reference.thumbnail((128, 128), Image.Resampling.LANCZOS)
+        reference_gray = reference.convert("L")
+        best_rotation, best_score = 0, float("inf")
+        for rotation in (0, 90, 180, 270):
+            candidate = source.rotate(rotation, expand=True, resample=Image.Resampling.BICUBIC)
+            candidate.thumbnail((128, 128), Image.Resampling.LANCZOS)
+            if candidate.size != reference.size:
+                candidate = candidate.resize(reference.size, Image.Resampling.LANCZOS)
+            difference = ImageStat.Stat(ImageChops.difference(candidate.convert("L"), reference_gray)).mean[0]
+            if difference < best_score:
+                best_rotation, best_score = rotation, difference
+        return best_rotation
+    except (OSError, ValueError):
+        return 0
+
+
 def _load_small_rgb(path: Path, rotation: int):
     with Image.open(path) as source:
         image = source.convert("RGB")
     if rotation % 360:
-        image = image.rotate(-(rotation % 360), expand=True, resample=Image.Resampling.BICUBIC)
+        image = image.rotate(rotation % 360, expand=True, resample=Image.Resampling.BICUBIC)
     image.thumbnail((640, 640), Image.Resampling.LANCZOS)
     rgb = image.copy()
     gray_image = image.convert("L")
@@ -351,6 +373,9 @@ def process_frame(
     # Keep prior attempts for the same frame; a hash change is a new image revision, not a duplicate.
     duplicate = next((row for row in result["frames"] if row.get("sha256") == digest), None)
     rotation = int(frame.get("rotation_degrees", rotation_degrees or 0)) % 360
+    orientation_reference = frame.get("orientation_reference")
+    if isinstance(orientation_reference, (str, Path)) and Path(orientation_reference).is_file():
+        rotation = _orientation_to_match(source, Path(orientation_reference))
     started = time.monotonic()
     row = {
         "frame_id": frame.get("id"),

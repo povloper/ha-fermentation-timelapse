@@ -431,7 +431,7 @@ def restore_measurement(measurement_id: str):
 def _session_frames(session_id: str):
     with connect() as db:
         rows = db.execute(
-            "SELECT id,measured_at,temperature,session_frame FROM measurements WHERE session_id=? AND deleted_at IS NULL AND session_frame IS NOT NULL ORDER BY measured_at,id",
+            "SELECT id,measured_at,temperature,session_frame,image_annotated FROM measurements WHERE session_id=? AND deleted_at IS NULL AND session_frame IS NOT NULL ORDER BY measured_at,id",
             (session_id,),
         ).fetchall()
         session = db.execute("SELECT started_at FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
@@ -443,6 +443,7 @@ def _session_frames(session_id: str):
             "id": int(row["session_frame"].split("_", 1)[0]),
             "measurement_id": row["id"],
             "file": row["session_frame"],
+            "orientation_reference": str(IMAGE_DIR / row["image_annotated"]) if row["image_annotated"] else None,
             "time": row["measured_at"],
             "elapsed_seconds": max(0, (datetime.fromisoformat(row["measured_at"].replace("Z", "+00:00")) - started).total_seconds()),
             "temperature": row["temperature"],
@@ -457,7 +458,7 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
         return None
     with connect() as db:
         rows = db.execute(
-            "SELECT session_frame,deleted_at FROM measurements WHERE session_id=? AND session_frame IS NOT NULL",
+            "SELECT session_frame,deleted_at,image_annotated FROM measurements WHERE session_id=? AND session_frame IS NOT NULL",
             (session_id,),
         ).fetchall()
     measurements = {row["session_frame"]: row for row in rows}
@@ -495,6 +496,21 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
         for frame in active_frames
         if (row := measurements.get(frame.get("file"))) is not None and row["deleted_at"] is None
     }
+    rotation_changed = False
+    if analysis_result.get("status") == "complete":
+        import growth
+
+        for frame in active_frames:
+            source_row = measurements.get(frame.get("file"))
+            if source_row is None or source_row["deleted_at"] is not None or not source_row["image_annotated"]:
+                continue
+            source = DATA_DIR / "sessions" / session_id / "captures" / frame["file"]
+            reference = IMAGE_DIR / source_row["image_annotated"]
+            if source.is_file() and reference.is_file():
+                expected_rotation = growth._orientation_to_match(source, reference)
+                if int(frame.get("rotation_degrees", 0) or 0) % 360 != expected_rotation:
+                    rotation_changed = True
+                    break
     result = dict(analysis_result)
     result["frames"] = frames
     result["stored_processed_frames"] = analysis_result.get("processed_frames", len(frames))
@@ -502,7 +518,11 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
     result["processed_frames"] = active_processed
     result["total_frames"] = active_total
     result["deleted_processed_frames"] = deleted_processed
-    result["stale"] = analyzed_active_files != active_files or len(analyzed_active_files) != len(active_frames)
+    result["stale"] = (
+        analyzed_active_files != active_files
+        or len(analyzed_active_files) != len(active_frames)
+        or rotation_changed
+    )
     return result
 
 
@@ -734,6 +754,7 @@ async def create_measurement(
                 frame = {
                     "id": int(session_frame.split("_", 1)[0]),
                     "file": session_frame,
+                    "orientation_reference": str(IMAGE_DIR / annotated_name) if annotated_name else None,
                     "time": measured,
                     "elapsed_seconds": max(0, (frame_time - started).total_seconds()),
                 }
