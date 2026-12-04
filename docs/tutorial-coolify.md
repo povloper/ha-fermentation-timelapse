@@ -13,23 +13,17 @@ Cal tenir:
 
 **La web encara no té inici de sessió propi.** Deixa-la només en una xarxa privada/VPN o protegeix l’accés al domini amb una capa d’autenticació, com Cloudflare Access. No la deixis oberta a Internet sense protecció: qualsevol persona que hi pugui entrar podria veure registres i crear-ne de nous.
 
-## 1. Publica la branca perquè Coolify la pugui llegir
+## 1. Connecta la branca `main`
 
-Els canvis de la web són a la branca local `update-develop-latest`. No s’han pujat a `origin`; Coolify no pot clonar canvis que només existeixen al teu ordinador.
+Els canvis de la web ja són a `main`. Connecta Coolify a aquesta branca perquè és la branca de producció.
 
-Des del repositori, publica aquesta branca quan vulguis que Coolify hi tingui accés:
-
-```sh
-git push -u origin update-develop-latest
-```
-
-Si prefereixes integrar-ho en una altra branca abans, fes-ho localment i publica aquella branca. No seleccionis `main` o `develop` fins que contingui aquests commits. El hook de Git puja automàticament la versió patch de la web en cada commit local.
+Fes els canvis localment, crea un commit i publica'l a `main`. El hook `.githooks/pre-commit` incrementa automàticament la versió patch de la web i afegeix els manifests al commit. No cal editar cap variable de versió.
 
 ## 2. Crea l’aplicació a Coolify
 
 1. Obre el **Projecte** i l’**Environment** on vols allotjar Fermenta.
 2. Prem **+ New** i selecciona l’origen GitHub (GitHub App/deploy key) o l’opció de repositori públic.
-3. Selecciona el repositori `ha-fermentation-timelapse` i la branca que acabes de publicar.
+3. Selecciona el repositori `ha-fermentation-timelapse` i la branca `main`.
 4. Tria el tipus **Dockerfile** com a build pack/build strategy.
 5. Configura aquests valors del repositori:
 
@@ -45,7 +39,7 @@ El Dockerfile de l’arrel compila React i prepara el backend Python. No triïs 
 
 1. A la configuració **General**, afegeix el domini, per exemple `fermenta.exemple.cat`.
 2. A **Ports Exposes**, posa `8000`.
-3. Desa els canvis. Coolify encaminara el domini al port intern i gestionarà TLS si el DNS i el proxy estan ben configurats.
+3. Desa els canvis. Coolify encaminarà el domini al port intern i gestionarà TLS si el DNS i el proxy estan ben configurats.
 
 El contenidor escolta a `0.0.0.0:8000`; no cal publicar manualment un port de l’amfitrió.
 
@@ -58,23 +52,19 @@ El contenidor escolta a `0.0.0.0:8000`; no cal publicar manualment un port de l�
 
 La base de dades SQLite i les fotos originals/anotades s’escriuen a `/data`. Sense aquest muntatge, les dades es poden perdre en recrear el contenidor. Per a la primera instal·lació, un volum gestionat per Docker és l’opció més simple. Si tries un **Directory Mount**, assegura’t que el directori de l’amfitrió permet escriure a l’usuari del contenidor (UID `10001`). El volum persistent no substitueix una còpia de seguretat: configura i prova també el backup d’aquest volum.
 
-## 5. Afegeix la versió i informació de build
+## 5. Activa els desplegaments automàtics
 
-Ves a **Environment Variables** i crea les variables següents amb **Build time** i **Runtime** activats:
+1. Obre **Advanced → Deployment**.
+2. A **Auto deploy**, selecciona **Deploy on push (webhooks)**. Si has connectat el repositori amb la GitHub App de Coolify, normalment ja queda activat. Amb una URL de repositori públic o una deploy key, configura també el webhook de GitHub que indica Coolify.
+3. Comprova que el webhook està subscrit a pushes i que l’aplicació segueix la branca `main`.
 
-| Variable | Exemple | Notes |
-| --- | --- | --- |
-| `APP_VERSION` | `0.1.4` | Utilitza la versió que mostra `webapp/frontend/package.json` quan facis el deploy. Es mostra a la UI i a `/api/health`. |
-| `GIT_COMMIT` | `$SOURCE_COMMIT` | A **Advanced → Build**, activa que `SOURCE_COMMIT` estigui disponible durant el build. Si Coolify no resol el valor automàticament, posa manualment el SHA del commit desplegat. |
-| `BUILD_DATE` | `2026-12-04T12:00:00Z` | Escriu la data/hora UTC del build. Coolify no la genera automàticament en aquesta configuració. |
+A partir d’aquí, cada push a `main` inicia un desplegament i Coolify construeix el Dockerfile del commit més recent. Si entren diversos pushes mentre hi ha desplegaments pendents, Coolify pot cancel·lar els que encara no han començat i desplegar el més nou.
 
-Coolify permet variables d’aplicació com a build args. El Dockerfile declara i consumeix `ARG APP_VERSION`, `ARG GIT_COMMIT` i `ARG BUILD_DATE`. Si la pantalla ofereix **Build arguments: Managed manually in Dockerfile**, tria-la perquè els `ARG` ja estan declarats al Dockerfile; si mantens la injecció automàtica, comprova al log que cada valor arriba al build.
-
-`APP_VERSION` s’ha de donar tant al frontend durant la compilació com al backend en runtime; per això mantén activades les dues disponibilitats. Els valors de Git i build date també s’utilitzen al backend per informar `/api/health`.
+La versió ve de `webapp/frontend/package.json` i es mostra a la UI. El hook local la puja a cada commit. `/api/health` informa també el commit desplegat (variable integrada `SOURCE_COMMIT`) i la data UTC generada pel Dockerfile. No afegeixis variables manuals `APP_VERSION`, `GIT_COMMIT` ni `BUILD_DATE` a Coolify.
 
 ## 6. (Opcional) Connecta Home Assistant
 
-Sense aquestes variables, la web continua funcionant amb entrada manual. Per habilitar el botó **Captura HA**:
+Sense aquestes variables, la web continua funcionant amb entrada manual. Les captures automàtiques Blink passen per Home Assistant: aquesta web no es connecta directament al compte ni a l’API de Blink. Cal tenir a Home Assistant una entitat de càmera Blink (per exemple, la integració Blink o Blink Plus) i qualsevol sensor de temperatura/senyals que vulguis registrar. Per habilitar el botó **Captura HA**:
 
 1. A Home Assistant, crea un token de llarga durada des del perfil de l’usuari.
 2. A Coolify, a **Environment Variables**, afegeix les variables següents com a **Runtime only** (no disponibles durant el build):
@@ -97,16 +87,16 @@ La captura llegeix els estats configurats i la imatge de `camera_proxy` de Home 
 
 ## 7. Desplega
 
-1. Prem **Deploy**.
+1. Prem **Deploy** per fer el primer desplegament.
 2. Obre **Deployment Logs** i espera que acabin les etapes `frontend-build`, `backend-build` i `runtime` sense errors.
-3. Si has afegit o canviat `APP_VERSION`, `GIT_COMMIT` o `BUILD_DATE`, fes un nou **Deploy/Redeploy** perquè són valors de build. Si només has canviat variables `HA_*`, reinicia/recrea el contenidor perquè són de runtime.
+3. En endavant, cada push a `main` inicia el desplegament automàtic. Si només has canviat variables `HA_*`, reinicia/recrea el contenidor perquè són de runtime.
 
 El primer desplegament crea l’esquema SQLite automàticament durant l’arrencada. No cal executar migracions manualment.
 
 ## 8. Comprova que funciona
 
 1. Obre `https://fermenta.exemple.cat/api/health`. La resposta ha d’incloure `"status":"ok"`, la versió, el commit i la data de build.
-2. Obre el domini arrel i comprova que al peu de pàgina apareix `WEB v0.1.4` (o la versió del desplegament).
+2. Obre el domini arrel i comprova que al peu de pàgina apareix la versió actual de la web.
 3. Desa una mesura manual amb una fotografia. Comprova que apareix a l’historial, amb temperatura i la foto anotada.
 4. Si has configurat Home Assistant, comprova que apareix **Captura HA** i fes una captura de prova.
 5. Redeploya una vegada i comprova que els registres i les imatges continuen a l’historial. Això valida que `/data` és persistent.

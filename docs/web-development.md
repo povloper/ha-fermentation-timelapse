@@ -25,7 +25,7 @@ DATA_DIR=./.local-data uvicorn main:app --app-dir webapp/backend --reload
 
 The production frontend build is written to `webapp/backend/static/`, which is generated and ignored by Git. Do not edit that output; edit `webapp/frontend/src/` and rebuild.
 
-The repository configures `.githooks/pre-commit` locally. Every commit increments the web app patch version and stages `webapp/frontend/package.json` plus its lockfile. On a fresh clone, enable the same hook with `git config core.hooksPath .githooks`. The hook requires Node.js and the commit must include its staged version bump. Never push to `origin` unless explicitly requested.
+The repository configures `.githooks/pre-commit` locally. Every code or documentation commit must increment the web app patch version; the hook stages `webapp/frontend/package.json` plus its lockfile automatically. On a fresh clone, enable the same hook with `git config core.hooksPath .githooks`. The hook requires Node.js. Push production commits to `main`; Coolify watches that branch and deploys the latest push. Never push without the user's explicit request.
 
 ## Extending the application
 

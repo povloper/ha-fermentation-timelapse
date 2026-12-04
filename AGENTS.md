@@ -19,8 +19,9 @@
 
 ## Versioning and commits
 
-- The web UI displays the version embedded at build time. Bump `webapp/frontend/package.json` and its lockfile on every commit; the local `.githooks/pre-commit` hook does this automatically and stages the version files.
-- `APP_VERSION`, `GIT_COMMIT`, and `BUILD_DATE` can be passed as Coolify Docker build arguments. Preserve useful defaults for local builds.
+- The web UI version comes from `webapp/frontend/package.json`. Bump that manifest and its lockfile for every code or documentation change before committing; the local `.githooks/pre-commit` hook does this and stages the version files automatically. Keep this rule in force for future assistant changes.
+- Coolify supplies `SOURCE_COMMIT` at runtime for the health response. The Dockerfile generates the UTC build date; do not make operators configure version, commit, or build-date variables by hand.
+- Coolify production should follow `main` and use Deploy on push so each pushed commit is deployed automatically.
 - Commit changes locally when requested. Never push to `origin` unless the user explicitly changes that instruction.
 
 ## Local checks

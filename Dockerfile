@@ -1,6 +1,4 @@
 FROM node:22-alpine AS frontend-build
-ARG APP_VERSION
-ENV APP_VERSION=${APP_VERSION}
 WORKDIR /src
 COPY webapp/frontend/package*.json ./
 RUN npm ci
@@ -15,12 +13,10 @@ RUN pip install --no-cache-dir --prefix=/install -r requirements.txt
 COPY webapp/backend/ ./
 COPY --from=frontend-build /src/../backend/static ./static
 COPY --from=frontend-build /src/package.json ./web-package.json
+RUN date -u +%Y-%m-%dT%H:%M:%SZ > /app/build-date.txt
 
 FROM python:3.12-slim AS runtime
-ARG APP_VERSION
-ARG GIT_COMMIT=unknown
-ARG BUILD_DATE=unknown
-ENV APP_VERSION=${APP_VERSION} GIT_COMMIT=${GIT_COMMIT} BUILD_DATE=${BUILD_DATE} DATA_DIR=/data PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ENV DATA_DIR=/data PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 COPY --from=backend-build /install /usr/local
 COPY --from=backend-build /app /app

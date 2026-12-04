@@ -30,9 +30,12 @@ for _manifest in (Path(__file__).parent / "web-package.json", Path(__file__).par
         break
     except (OSError, ValueError):
         continue
-APP_VERSION = os.getenv("APP_VERSION") or _web_package.get("version", "0.1.0")
-GIT_COMMIT = os.getenv("GIT_COMMIT", "unknown")
-BUILD_DATE = os.getenv("BUILD_DATE", "unknown")
+APP_VERSION = _web_package.get("version", "0.1.0")
+GIT_COMMIT = os.getenv("SOURCE_COMMIT", "unknown")
+try:
+    BUILD_DATE = (Path(__file__).parent / "build-date.txt").read_text(encoding="utf-8").strip()
+except OSError:
+    BUILD_DATE = "unknown"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     migrate()

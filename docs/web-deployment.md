@@ -2,13 +2,13 @@
 
 Create an application in Coolify from this repository and configure it to build the root `Dockerfile`. Expose container port `8000` and attach a persistent volume at `/data`. Configure a health check at `/api/health` if Coolify does not use the Dockerfile health check. SQLite and photos are lost if `/data` is not persistent.
 
-Coolify can pass these Docker build arguments:
+Build metadata is generated without manually configured application variables:
 
 | Argument | Meaning |
 | --- | --- |
-| `APP_VERSION` | Version displayed in the web UI and health response |
-| `GIT_COMMIT` | Source commit identifier included in health response |
-| `BUILD_DATE` | Build timestamp included in health response |
+| Web version | Read from `webapp/frontend/package.json`; incremented by the local pre-commit hook |
+| Git commit | Read from Coolify's predefined `SOURCE_COMMIT` runtime variable |
+| Build date | Generated in UTC by the backend build stage of the Dockerfile |
 
 Set these as runtime environment variables to enable Home Assistant capture:
 
