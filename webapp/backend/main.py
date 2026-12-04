@@ -23,10 +23,13 @@ from PIL import Image, ImageDraw, ImageFont
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 DB_PATH = DATA_DIR / "fermentation.sqlite3"
 IMAGE_DIR = DATA_DIR / "measurements"
-try:
-    _web_package = json.loads((Path(__file__).parent / "web-package.json").read_text(encoding="utf-8"))
-except (OSError, ValueError):
-    _web_package = {"version": "0.1.0"}
+_web_package = {"version": "0.1.0"}
+for _manifest in (Path(__file__).parent / "web-package.json", Path(__file__).parent.parent / "frontend" / "package.json"):
+    try:
+        _web_package = json.loads(_manifest.read_text(encoding="utf-8"))
+        break
+    except (OSError, ValueError):
+        continue
 APP_VERSION = os.getenv("APP_VERSION") or _web_package.get("version", "0.1.0")
 GIT_COMMIT = os.getenv("GIT_COMMIT", "unknown")
 BUILD_DATE = os.getenv("BUILD_DATE", "unknown")

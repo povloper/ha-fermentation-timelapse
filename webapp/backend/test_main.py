@@ -15,6 +15,8 @@ def test_create_and_list_measurement(tmp_path, monkeypatch):
     stream = io.BytesIO()
     image.save(stream, format="JPEG")
     with TestClient(main.app) as client:
+        health = client.get("/api/health").json()
+        assert health["version"] == main.APP_VERSION
         response = client.post("/api/measurements", data={
             "temperature": "24.6", "humidity": "68", "wifi_signal": "-57",
             "wifi_ssid": "Ferment", "battery": "91", "pressure": "1012.4",
