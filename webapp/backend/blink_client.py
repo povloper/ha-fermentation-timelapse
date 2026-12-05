@@ -267,8 +267,9 @@ class BlinkService:
                 self._settings["last_snap"] = time.time()
                 self._save_settings()
                 await camera.snap_picture()
-                image_bytes = camera.image_from_cache
                 await self._blink.refresh(force=True)
+                camera = next((item for name, item in self._camera_items() if name == camera_name), camera)
+                image_bytes = camera.image_from_cache
             except Exception as exc:
                 self._last_error = self._safe_message(exc)
                 raise BlinkConnectionError(self._last_error) from exc
