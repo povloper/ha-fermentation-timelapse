@@ -153,3 +153,8 @@ body{font-size:14px;color:#1f2c23}
 .analysis-variant-switch button.on{border-color:#365541;background:#365541;color:#fff}
 .analysis-scrubber-controls{padding-top:3px}
 @media(max-width:600px){.measurement-image{height:auto;aspect-ratio:4/3}.analysis-frame-viewer{padding:9px}.analysis-frame-stage{height:clamp(280px,76vw,480px)}.analysis-viewer-header{align-items:flex-start;flex-direction:column;gap:5px}.analysis-viewer-header>div{flex-wrap:wrap;gap:5px 12px}.analysis-viewer-caption{align-items:flex-start;flex-direction:column;gap:4px}}
+.measurement-image{height:auto;aspect-ratio:auto}
+.measurement-image img{display:block;width:100%;height:auto;object-fit:contain}
+.measurement-image .photo-placeholder{height:clamp(220px,58vw,430px);min-height:220px}
+.scrubber-delete{position:absolute;top:10px;right:10px;width:40px;height:40px;border:1px solid var(--line);border-radius:7px;background:#fbfaf6e8;color:#566b58;display:grid;place-items:center;box-shadow:0 2px 9px #1f30251a}
+.scrubber-delete:hover{background:#fff;border-color:#cdd7c9}
