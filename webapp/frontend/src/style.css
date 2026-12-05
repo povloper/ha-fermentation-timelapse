@@ -97,7 +97,7 @@ body{font-size:14px;color:#1f2c23}
 .stacked-growth-chart .growth-chart{height:185px;margin-top:12px}
 .stacked-growth-chart .chart-area{background:repeating-linear-gradient(to bottom,transparent 0,transparent calc(50% - 1px),#eaede6 calc(50% - 1px),#eaede6 50%)}
 .stacked-growth-chart .plot-line{background:#5e805f}
-.stacked-growth-chart .plot-point{width:9px;height:9px;background:#4d704f;box-shadow:0 0 0 1px #4d704f}
+.stacked-growth-chart .plot-point{width:3px;height:2px;border:0;border-radius:1px;background:#5e805f;box-shadow:none}
 @media(max-width:760px){.disabled-hint::after{left:0;transform:none}.modal-actions .disabled-hint{flex:1}.modal-actions .disabled-hint>button{width:100%}}
 .analysis-photo-list{display:grid;gap:14px}
 .analysis-photos-heading{margin-top:30px}
