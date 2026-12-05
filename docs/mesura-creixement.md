@@ -8,7 +8,7 @@ Abans de començar una fermentació, deixa marcat **Mesurar el creixement de la 
 
 Les sessions antigues es poden triar des de l'històric i processar explícitament amb **Processar / reprocessar sessió**. Això només llegeix les fotos ja existents. Una versió nova de l'algoritme desa un conjunt separat i conserva els resultats anteriors. El canvi del nom visible no canvia l'identificador intern ni les rutes.
 
-L'anàlisi s'executa una foto cada vegada en un executor de fons, després de desar-la. Redueix les imatges a 640 píxels, en calcula el SHA-256 en streaming i desa les anotacions i mesures sota `analysis/<session_id>/<analysis_version>/`. Els JPEG originals no es modifiquen. Les fotos idèntiques queden marcades com a duplicades i no compten com a nou creixement. El camp de rotació guardat amb la captura s'aplica abans de mesurar-la.
+L'anàlisi s'executa una foto cada vegada en un executor de fons, després de desar-la. Redueix les imatges a 640 píxels, en calcula el SHA-256 en streaming i desa les anotacions i mesures sota `analysis/<session_id>/<analysis_version>/`. Els JPEG originals no es modifiquen. Les fotos idèntiques queden marcades com a duplicades i no compten com a nou creixement; la vista de creixement les omet dels gràfics, recomptes i navegador de fotogrames. El camp de rotació guardat amb la captura s'aplica abans de mesurar-la.
 
 ## Instal·lació o actualització amb el ZIP
 
