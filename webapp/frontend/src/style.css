@@ -158,3 +158,43 @@ body{font-size:14px;color:#1f2c23}
 .measurement-image .photo-placeholder{height:clamp(220px,58vw,430px);min-height:220px}
 .scrubber-delete{position:absolute;top:10px;right:10px;width:40px;height:40px;border:1px solid var(--line);border-radius:7px;background:#fbfaf6e8;color:#566b58;display:grid;place-items:center;box-shadow:0 2px 9px #1f30251a}
 .scrubber-delete:hover{background:#fff;border-color:#cdd7c9}
+@media(max-width:760px){
+ html,body,#root{width:100%;min-width:0;max-width:100%;overflow-x:clip}
+ .app-shell,.main-area{width:100%;min-width:0;max-width:100%}
+ .sidebar,.topbar,.page-content,.app-footer{width:100%;min-width:0;max-width:100%}
+ .page-content{margin:0;padding:24px 14px 20px}
+ .topbar{gap:8px;padding:0 12px}
+ .breadcrumb{flex:1;min-width:0;overflow:hidden;white-space:nowrap}
+ .breadcrumb span{overflow:hidden;text-overflow:ellipsis}
+ .top-actions{min-width:0;flex:0 0 auto}
+ .page-content>*{min-width:0}
+ .session-grid,.measurement-grid,.metric-row,.stacked-growth-charts,.growth-chart-card,.analysis-toolbar,.analysis-intro,.analysis-frame-viewer,.detail-summary,.trash-list{min-width:0;max-width:100%}
+ .analysis-intro>div:first-child{min-width:0}
+ .analysis-intro p{overflow-wrap:anywhere}
+ .chart-title{min-width:0;gap:8px;align-items:flex-start}
+ .chart-title h3{min-width:0;overflow-wrap:anywhere}
+ .chart-title>span,.count-label{flex:none;text-align:right}
+ .detail-actions>*{min-width:0}
+ .app-footer{margin-inline:14px;max-width:calc(100% - 28px)}
+}
+@media(max-width:520px){
+ .topbar{height:auto;min-height:58px;padding:8px 10px}
+ .top-actions .blink-top-button{width:38px;min-width:38px;height:38px;padding:0;justify-content:center;font-size:0}
+ .top-actions .blink-top-button svg{flex:none}
+ .top-actions .disabled-hint .primary-button{white-space:nowrap;padding-inline:9px}
+ .page-content{padding-inline:12px}
+ .analysis-toolbar{padding:12px}
+ .analysis-intro{padding:14px}
+ .stacked-growth-chart{padding:14px 12px}
+ .stacked-growth-chart .chart-title{flex-wrap:wrap}
+ .stacked-growth-chart .chart-title>span{font-size:11px}
+ .analysis-photos-heading{align-items:flex-start;gap:10px}
+ .analysis-photos-heading .count-label{max-width:45%;white-space:normal}
+ .detail-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .session-frame-scrubber,.analysis-frame-viewer{padding:8px}
+ .scrubber-controls,.analysis-scrubber-controls{gap:6px}
+ .scrubber-step{width:34px;flex:none}
+ .analysis-variant-switch{max-width:100%}
+ .form-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .modal{width:min(100%,560px);max-width:100%;}
+}
