@@ -155,13 +155,13 @@ function SessionFrameScrubber({measurements,onDelete}:{measurements:Measurement[
  const singlePhoto=lastIndex===0;
  return <section className="session-frame-scrubber" aria-label="Navega pels fotogrames de la sessió">
   <div className="scrubber-stage">{measurement.image_annotated?<img key={measurement.image_annotated} src={`/api/images/${measurement.image_annotated}`} alt={`Fotograma ${frameIndex+1} de ${measurements.length}`} draggable={false}/>:<div className="photo-placeholder"><Camera/></div>}<button className="scrubber-delete" title="Mou aquesta foto a la paperera" aria-label="Mou aquesta foto a la paperera" onClick={()=>onDelete(measurement)}><MoreHorizontal size={19}/></button></div>
-  <div className="scrubber-caption"><div><b>Fotograma {frameIndex+1} de {measurements.length}</b><time>{fmtDate(measurement.measured_at)}</time></div></div>
-  <MeasurementInfo measurement={measurement}/>
   <div className="scrubber-controls">
    <DisabledHint disabled={singlePhoto||frameIndex===0} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a la primera foto.'}><button className="scrubber-step" aria-label="Fotograma anterior" disabled={singlePhoto||frameIndex===0} onClick={()=>setFrameIndex(index=>Math.max(0,index-1))}><ChevronLeft size={18}/></button></DisabledHint>
    <DisabledHint disabled={singlePhoto} reason="Afegeix una segona foto per activar el control de fotogrames."><input aria-label="Selecciona un fotograma" type="range" min={0} max={lastIndex} step={1} value={frameIndex} disabled={singlePhoto} onChange={event=>setFrameIndex(Number(event.target.value))}/></DisabledHint>
    <DisabledHint disabled={singlePhoto||frameIndex===lastIndex} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a l’última foto.'}><button className="scrubber-step" aria-label="Fotograma següent" disabled={singlePhoto||frameIndex===lastIndex} onClick={()=>setFrameIndex(index=>Math.min(lastIndex,index+1))}><ChevronRight size={18}/></button></DisabledHint>
   </div>
+  <div className="scrubber-caption"><div><b>Fotograma {frameIndex+1} de {measurements.length}</b><time>{fmtDate(measurement.measured_at)}</time></div></div>
+  <MeasurementInfo measurement={measurement}/>
  </section>
 }
 
@@ -200,13 +200,13 @@ function AnalysisFrameScrubber({frames,sessionId,version,analysisUpdatedAt}:{fra
  return <section className={`analysis-frame-viewer ${frame.source_deleted?'source-deleted':''}`} aria-label="Fotografies analitzades de la sessió">
   <header className="analysis-viewer-header"><div><b>Fotograma {frameIndex+1} de {frames.length}</b><time>{fmtDate(frame.time)}</time></div><span className={`analysis-photo-state ${frame.source_deleted?'deleted':''}`}>{frame.source_deleted?'Eliminada · fora dels recomptes':'Inclosa als recomptes'}</span></header>
   <div className="analysis-frame-stage">{imageAvailable?<img key={`${frame.file}-${variant}-${analysisUpdatedAt}`} src={imageUrl} alt={`${currentLabel}, foto ${frame.frame_id??frameIndex+1}`} draggable={false}/>:<div className="analysis-photo-missing">{variant==='original'?'Original no disponible':result?.reason||'Aquest mètode no ha generat una anotació.'}</div>}</div>
-  <div className="analysis-viewer-caption"><b>{currentLabel}</b>{variant==='original'?<span>{frame.file}</span>:<strong className={result?.reliable?'reliable':'unreliable'}>{result?.reliable&&Number.isFinite(result.factor)?`x${Number(result.factor).toFixed(2)}`:result?.reason||'Sense resultat fiable'}</strong>}</div>
-  <div className="analysis-variant-switch" role="tablist" aria-label="Tria la imatge del fotograma">{[['original','Original'],...growthMethods].map(([method,label])=><button type="button" role="tab" aria-selected={variant===method} className={variant===method?'on':''} key={method} onClick={()=>setVariant(method)}>{label}</button>)}</div>
   <div className="scrubber-controls analysis-scrubber-controls">
    <DisabledHint disabled={singlePhoto||frameIndex===0} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a la primera foto.'}><button className="scrubber-step" aria-label="Fotograma anterior" disabled={singlePhoto||frameIndex===0} onClick={()=>setFrameIndex(index=>Math.max(0,index-1))}><ChevronLeft size={18}/></button></DisabledHint>
    <DisabledHint disabled={singlePhoto} reason="Afegeix una segona foto per activar el control de fotogrames."><input aria-label="Selecciona un fotograma analitzat" type="range" min={0} max={lastIndex} step={1} value={frameIndex} disabled={singlePhoto} onChange={event=>setFrameIndex(Number(event.target.value))}/></DisabledHint>
    <DisabledHint disabled={singlePhoto||frameIndex===lastIndex} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a l’última foto.'}><button className="scrubber-step" aria-label="Fotograma següent" disabled={singlePhoto||frameIndex===lastIndex} onClick={()=>setFrameIndex(index=>Math.min(lastIndex,index+1))}><ChevronRight size={18}/></button></DisabledHint>
   </div>
+  <div className="analysis-viewer-caption"><b>{currentLabel}</b>{variant==='original'?<span>{frame.file}</span>:<strong className={result?.reliable?'reliable':'unreliable'}>{result?.reliable&&Number.isFinite(result.factor)?`x${Number(result.factor).toFixed(2)}`:result?.reason||'Sense resultat fiable'}</strong>}</div>
+  <div className="analysis-variant-switch" role="tablist" aria-label="Tria la imatge del fotograma">{[['original','Original'],...growthMethods].map(([method,label])=><button type="button" role="tab" aria-selected={variant===method} className={variant===method?'on':''} key={method} onClick={()=>setVariant(method)}>{label}</button>)}</div>
  </section>
 }
 
