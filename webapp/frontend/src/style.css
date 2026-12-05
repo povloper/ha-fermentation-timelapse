@@ -135,3 +135,21 @@ body{font-size:14px;color:#1f2c23}
 .scrubber-step{width:36px;height:34px;border:1px solid #dfe3d9;border-radius:6px;background:#fffefa;color:#49604b;display:grid;place-items:center}
 .scrubber-step:hover:not(:disabled){background:#edf1e8;border-color:#cdd7c9}
 @media(max-width:600px){.session-frame-scrubber{padding:9px}.scrubber-stage{height:clamp(210px,58vw,310px)}.scrubber-caption{align-items:flex-start}.scrubber-caption>div{align-items:flex-start;flex-direction:column;gap:3px}.scrubber-caption b{font-size:11px}.scrubber-caption time{font-size:9px}}
+.measurement-image{height:auto;aspect-ratio:4/3}
+.measurement-image img{object-fit:contain}
+.analysis-frame-viewer{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)}
+.analysis-frame-viewer.source-deleted{border-color:#e3c2b5}
+.analysis-viewer-header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:2px 3px 12px}
+.analysis-viewer-header>div{display:flex;align-items:baseline;gap:12px}
+.analysis-viewer-header b{color:#405542;font-size:13px}
+.analysis-viewer-header time{color:#818a7e;font-size:10px}
+.analysis-frame-stage{height:clamp(320px,64vw,680px);display:grid;place-items:center;overflow:hidden;border-radius:6px;background:#e8e9e1}
+.analysis-frame-stage img{display:block;width:100%;height:100%;object-fit:contain;user-select:none}
+.analysis-viewer-caption{min-height:40px;padding:10px 3px;display:flex;justify-content:space-between;align-items:center;gap:12px}
+.analysis-viewer-caption>b{color:#405542;font-size:12px}
+.analysis-viewer-caption>span{overflow:hidden;color:#818a7e;font:10px var(--mono);text-overflow:ellipsis;white-space:nowrap}
+.analysis-variant-switch{display:flex;gap:7px;overflow-x:auto;padding:3px 0 11px;scrollbar-width:thin}
+.analysis-variant-switch button{flex:none;border:1px solid #dfe3d9;border-radius:18px;background:#fbfaf6;color:#788174;padding:8px 12px;font-size:10px;font-weight:600;white-space:nowrap}
+.analysis-variant-switch button.on{border-color:#365541;background:#365541;color:#fff}
+.analysis-scrubber-controls{padding-top:3px}
+@media(max-width:600px){.measurement-image{height:auto;aspect-ratio:4/3}.analysis-frame-viewer{padding:9px}.analysis-frame-stage{height:clamp(280px,76vw,480px)}.analysis-viewer-header{align-items:flex-start;flex-direction:column;gap:5px}.analysis-viewer-header>div{flex-wrap:wrap;gap:5px 12px}.analysis-viewer-caption{align-items:flex-start;flex-direction:column;gap:4px}}
