@@ -137,6 +137,22 @@ function SessionDetail({session:s,measurements,onAction,onUpload,onDeleteMeasure
  {!measurements.length&&<div className="empty-state compact-empty"><div className="empty-symbol"><Camera/></div><h3>La sessió ha començat</h3><p>{s.last_error||'Quan arribi l’interval següent, aquí apareixerà la captura automàtica.'} També pots pujar fotos que ja tens.</p><button className="primary-button" onClick={onUpload}><ImagePlus size={16}/>Afegeix una fotografia</button></div>}</>
 }
 
+function StablePhoto({src,alt,className}:{src:string;alt:string;className?:string}){
+ const [displayedSrc,setDisplayedSrc]=useState(src);
+ useEffect(()=>{
+  if(src===displayedSrc)return;
+  let active=true,finished=false;
+  const image=new Image();
+  const showWhenReady=()=>{if(finished)return;finished=true;void image.decode().catch(()=>{}).then(()=>{if(active)setDisplayedSrc(src)})};
+  image.onload=showWhenReady;
+  image.onerror=()=>{if(active)setDisplayedSrc(src)};
+  image.src=src;
+  if(image.complete&&image.naturalWidth>0)showWhenReady();
+  return()=>{active=false};
+ },[src,displayedSrc]);
+ return <img src={displayedSrc} alt={alt} className={className} draggable={false}/>;
+}
+
 function SessionFrameScrubber({measurements,onDelete}:{measurements:Measurement[];onDelete:(measurement:Measurement)=>void}){
  const [frameIndex,setFrameIndex]=useState(()=>Math.max(0,measurements.length-1));
  const previousLength=useRef(measurements.length);
@@ -150,11 +166,16 @@ function SessionFrameScrubber({measurements,onDelete}:{measurements:Measurement[
    });
  },[measurements.length]);
  const measurement=measurements[frameIndex];
+ useEffect(()=>{
+  [measurements[frameIndex-1],measurements[frameIndex+1]].forEach(frame=>{
+   if(frame?.image_annotated){const image=new Image();image.src=`/api/images/${frame.image_annotated}`}
+  });
+ },[measurements,frameIndex]);
  if(!measurement)return null;
  const lastIndex=measurements.length-1;
  const singlePhoto=lastIndex===0;
  return <section className="session-frame-scrubber" aria-label="Navega pels fotogrames de la sessió">
-  <div className="scrubber-stage">{measurement.image_annotated?<img key={measurement.image_annotated} src={`/api/images/${measurement.image_annotated}`} alt={`Fotograma ${frameIndex+1} de ${measurements.length}`} draggable={false}/>:<div className="photo-placeholder"><Camera/></div>}<button className="scrubber-delete" title="Mou aquesta foto a la paperera" aria-label="Mou aquesta foto a la paperera" onClick={()=>onDelete(measurement)}><MoreHorizontal size={19}/></button></div>
+  <div className="scrubber-stage">{measurement.image_annotated?<StablePhoto src={`/api/images/${measurement.image_annotated}`} alt={`Fotograma ${frameIndex+1} de ${measurements.length}`}/>:<div className="photo-placeholder"><Camera/></div>}<button className="scrubber-delete" title="Mou aquesta foto a la paperera" aria-label="Mou aquesta foto a la paperera" onClick={()=>onDelete(measurement)}><MoreHorizontal size={19}/></button></div>
   <div className="scrubber-controls">
    <DisabledHint disabled={singlePhoto||frameIndex===0} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a la primera foto.'}><button className="scrubber-step" aria-label="Fotograma anterior" disabled={singlePhoto||frameIndex===0} onClick={()=>setFrameIndex(index=>Math.max(0,index-1))}><ChevronLeft size={18}/></button></DisabledHint>
    <DisabledHint disabled={singlePhoto} reason="Afegeix una segona foto per activar el control de fotogrames."><input aria-label="Selecciona un fotograma" type="range" min={0} max={lastIndex} step={1} value={frameIndex} disabled={singlePhoto} onChange={event=>setFrameIndex(Number(event.target.value))}/></DisabledHint>
@@ -199,7 +220,7 @@ function AnalysisFrameScrubber({frames,sessionId,version,analysisUpdatedAt}:{fra
  const currentLabel=variant==='original'?'Original capturada':growthMethods.find(([method])=>method===variant)?.[1]||'Anotació';
  return <section className={`analysis-frame-viewer ${frame.source_deleted?'source-deleted':''}`} aria-label="Fotografies analitzades de la sessió">
   <header className="analysis-viewer-header"><div><b>Fotograma {frameIndex+1} de {frames.length}</b><time>{fmtDate(frame.time)}</time></div><span className={`analysis-photo-state ${frame.source_deleted?'deleted':''}`}>{frame.source_deleted?'Eliminada · fora dels recomptes':'Inclosa als recomptes'}</span></header>
-  <div className="analysis-frame-stage">{imageAvailable?<img key={`${frame.file}-${variant}-${analysisUpdatedAt}`} src={imageUrl} alt={`${currentLabel}, foto ${frame.frame_id??frameIndex+1}`} draggable={false}/>:<div className="analysis-photo-missing">{variant==='original'?'Original no disponible':result?.reason||'Aquest mètode no ha generat una anotació.'}</div>}</div>
+  <div className="analysis-frame-stage">{imageAvailable?<StablePhoto src={imageUrl} alt={`${currentLabel}, foto ${frame.frame_id??frameIndex+1}`}/>:<div className="analysis-photo-missing">{variant==='original'?'Original no disponible':result?.reason||'Aquest mètode no ha generat una anotació.'}</div>}</div>
   <div className="scrubber-controls analysis-scrubber-controls">
    <DisabledHint disabled={singlePhoto||frameIndex===0} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a la primera foto.'}><button className="scrubber-step" aria-label="Fotograma anterior" disabled={singlePhoto||frameIndex===0} onClick={()=>setFrameIndex(index=>Math.max(0,index-1))}><ChevronLeft size={18}/></button></DisabledHint>
    <DisabledHint disabled={singlePhoto} reason="Afegeix una segona foto per activar el control de fotogrames."><input aria-label="Selecciona un fotograma analitzat" type="range" min={0} max={lastIndex} step={1} value={frameIndex} disabled={singlePhoto} onChange={event=>setFrameIndex(Number(event.target.value))}/></DisabledHint>
