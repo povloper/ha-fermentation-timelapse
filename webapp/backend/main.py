@@ -8,6 +8,7 @@ import re
 import sqlite3
 import uuid
 import asyncio
+import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -93,11 +94,17 @@ def migrate() -> None:
         session_columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
         if "rotation_degrees" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN rotation_degrees INTEGER NOT NULL DEFAULT 0")
+        if "growth_box_json" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN growth_box_json TEXT")
+        if "growth_surface_y" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN growth_surface_y REAL")
+        db.execute("UPDATE sessions SET measure_growth=1 WHERE measure_growth=0")
         db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (1, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (2, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (3, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (4, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (5, ?)", (datetime.now(timezone.utc).isoformat(),))
 
 
 async def session_scheduler():
@@ -243,8 +250,35 @@ class SessionUpdate(BaseModel):
     growth_method: str | None = None
 
 
+class GrowthCalibrationUpdate(BaseModel):
+    box: dict[str, float]
+    surface_y: float
+
+
+def _session_growth_calibration(session_id: str):
+    with connect() as db:
+        row = db.execute(
+            "SELECT growth_box_json,growth_surface_y FROM sessions WHERE id=? AND deleted_at IS NULL",
+            (session_id,),
+        ).fetchone()
+    if row is None:
+        raise HTTPException(404, "Session not found")
+    box = json.loads(row["growth_box_json"]) if row["growth_box_json"] else None
+    if box is None or row["growth_surface_y"] is None:
+        return None
+    return {"box": box, "surface_y": float(row["growth_surface_y"])}
+
+
 def session_summary(row):
     item = dict(row)
+    raw_growth_box = item.pop("growth_box_json", None)
+    growth_surface_y = item.pop("growth_surface_y", None)
+    growth_box = json.loads(raw_growth_box) if raw_growth_box else None
+    item["growth_calibration"] = (
+        {"box": growth_box, "surface_y": growth_surface_y}
+        if growth_box is not None and growth_surface_y is not None
+        else None
+    )
     visibility = "" if item["deleted_at"] else " AND deleted_at IS NULL"
     with connect() as db:
         item["measurement_count"] = db.execute(
@@ -530,6 +564,7 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
 def get_growth_analysis(session_id: str, version: str | None = None):
     import growth
 
+    calibration = _session_growth_calibration(session_id)
     versions = growth.list_versions(DATA_DIR, "web", session_id)
     selected = next((item for item in versions if item.get("analysis_version") == version), None)
     if selected is None:
@@ -539,10 +574,37 @@ def get_growth_analysis(session_id: str, version: str | None = None):
         selected = _include_analysis_source_state(session_id, selected)
     return {
         "analysis_version": growth.ANALYSIS_VERSION,
+        "calibration": calibration,
         "selected_version": selected.get("analysis_version") if selected else None,
         "versions": [{key: value for key, value in item.items() if key != "frames"} for item in versions],
         "analysis": selected,
     }
+
+
+@app.put("/api/sessions/{session_id}/growth-calibration")
+async def set_growth_calibration(session_id: str, body: GrowthCalibrationUpdate):
+    if not re.fullmatch(r"[A-Fa-f0-9]{32}", session_id):
+        raise HTTPException(404, "Session not found")
+    if set(body.box) != {"x", "y", "width", "height"}:
+        raise HTTPException(422, "La caixa ha d'incloure x, y, amplada i alçada normalitzades")
+    box = {key: float(body.box[key]) for key in ("x", "y", "width", "height")}
+    if any(not math.isfinite(value) for value in [*box.values(), body.surface_y]):
+        raise HTTPException(422, "La caixa i la línia han de ser coordenades finites")
+    if (
+        box["x"] < 0 or box["y"] < 0 or box["width"] <= 0 or box["height"] <= 0
+        or box["x"] + box["width"] > 1 or box["y"] + box["height"] > 1
+        or not box["y"] < body.surface_y < box["y"] + box["height"]
+    ):
+        raise HTTPException(422, "La línia de creixement ha d'estar dins de la caixa")
+    with connect() as db:
+        changed = db.execute(
+            "UPDATE sessions SET growth_box_json=?,growth_surface_y=?,measure_growth=1 WHERE id=? AND deleted_at IS NULL",
+            (json.dumps(box), float(body.surface_y), session_id),
+        ).rowcount
+    if not changed:
+        raise HTTPException(404, "Session not found")
+    result = await process_growth_analysis(session_id)
+    return {"calibration": {"box": box, "surface_y": float(body.surface_y)}, **result}
 
 
 @app.post("/api/sessions/{session_id}/analysis")
@@ -550,6 +612,11 @@ async def process_growth_analysis(session_id: str):
     import growth
 
     frames = _session_frames(session_id)
+    calibration = _session_growth_calibration(session_id)
+    if calibration is None:
+        raise HTTPException(422, "Marca la caixa i la línia de creixement sobre la primera foto")
+    calibration["reference_frame_id"] = frames[0]["id"] if frames else None
+    calibration["reference_file"] = frames[0]["file"] if frames else None
     session_root = DATA_DIR / "sessions" / session_id
     previous_versions = await asyncio.to_thread(growth.list_versions, DATA_DIR, "web", session_id)
     previous = next(
@@ -571,10 +638,11 @@ async def process_growth_analysis(session_id: str):
         growth.ANALYSIS_VERSION,
         len(frames),
         deleted_frames,
+        calibration,
     )
     if not frames:
         result = await asyncio.to_thread(
-            growth.reset_result, DATA_DIR, "web", session_id, growth.ANALYSIS_VERSION, 0, deleted_frames
+            growth.reset_result, DATA_DIR, "web", session_id, growth.ANALYSIS_VERSION, 0, deleted_frames, calibration
         )
         return {"status": "complete", "analysis": result}
     latest = None
@@ -589,6 +657,7 @@ async def process_growth_analysis(session_id: str):
             0,
             growth.ANALYSIS_VERSION,
             len(frames),
+            calibration,
         )
     return {"status": "complete", "analysis": latest["result"] if latest else None}
 
@@ -743,9 +812,10 @@ async def create_measurement(
     if session_id and session_frame:
         with connect() as db:
             session = db.execute(
-                "SELECT started_at,measure_growth FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)
+                "SELECT started_at,measure_growth,growth_box_json,growth_surface_y FROM sessions WHERE id=? AND deleted_at IS NULL",
+                (session_id,),
             ).fetchone()
-        if session and session["measure_growth"]:
+        if session and session["measure_growth"] and session["growth_box_json"] and session["growth_surface_y"] is not None:
             try:
                 import growth
 
@@ -759,6 +829,12 @@ async def create_measurement(
                     "elapsed_seconds": max(0, (frame_time - started).total_seconds()),
                 }
                 frames = _session_frames(session_id)
+                calibration = {
+                    "box": json.loads(session["growth_box_json"]),
+                    "surface_y": float(session["growth_surface_y"]),
+                    "reference_frame_id": frames[0]["id"],
+                    "reference_file": frames[0]["file"],
+                }
                 await asyncio.to_thread(
                     growth.prepare_result, DATA_DIR, "web", session_id, growth.ANALYSIS_VERSION, len(frames)
                 )
@@ -772,6 +848,7 @@ async def create_measurement(
                     0,
                     growth.ANALYSIS_VERSION,
                     len(frames),
+                    calibration,
                 )
             except Exception as exc:
                 with connect() as db:

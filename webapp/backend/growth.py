@@ -14,16 +14,16 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from storage import write_metadata
 
-ANALYSIS_VERSION = "1.0.0"
+ANALYSIS_VERSION = "2.0.0"
 METHODS = ("brightness_threshold", "brightness_edge", "bright_pixels")
 METHOD_PARAMETERS = {
-    "brightness_threshold": {"gray_threshold": 150, "smoothing_rows": 7, "sustained_rows": 5},
-    "brightness_edge": {"smoothing_rows": 5, "gradient": "maximum positive row-to-row brightness step"},
+    "brightness_threshold": {"gray_threshold": 150, "smoothing_rows": 7, "transition_window_rows": 3},
+    "brightness_edge": {"smoothing_rows": 5, "gradient": "maximum absolute row-to-row brightness step"},
     "bright_pixels": {
         "gray_threshold": 155,
         "row_fraction_threshold": 0.55,
         "smoothing_rows": 7,
-        "sustained_rows": 5,
+        "transition_window_rows": 3,
     },
 }
 FRAME_NAME = re.compile(r"[0-9]{6}_[0-9]{8}_[0-9]{6}\.jpg")
@@ -110,12 +110,38 @@ def _detect_container(gray: bytes, width: int, height: int) -> dict:
     }
 
 
-def _sustained_crossing(profile: list[float], start: int, end: int, threshold: float) -> int | None:
-    last = min(end, len(profile) - 5)
-    for y in range(max(0, start), last):
-        if sum(value >= threshold for value in profile[y : y + 5]) >= 4:
-            return y
-    return None
+def _calibrated_geometry(calibration: dict, width: int, height: int) -> dict:
+    """Scale a normalized user-drawn box to each frame's own dimensions."""
+    selected = calibration["box"]
+    left = max(0, min(width - 2, round(float(selected["x"]) * width)))
+    right = max(left + 2, min(width, round((float(selected["x"]) + float(selected["width"])) * width)))
+    top = max(0, min(height - 2, round(float(selected["y"]) * height)))
+    bottom = max(top + 2, min(height, round((float(selected["y"]) + float(selected["height"])) * height)))
+    return {
+        "left": left,
+        "right": right,
+        "top": top,
+        "base": bottom,
+        "roi_left": left,
+        "roi_right": right,
+        "search_top": top,
+        "search_base": bottom,
+        "confidence": 1.0,
+        "manual": True,
+    }
+
+
+def _threshold_transition(profile: list[float], start: int, end: int, threshold: float):
+    """Find the strongest sustained threshold crossing in either direction."""
+    candidates = []
+    for y in range(max(start + 3, 3), min(end - 3, len(profile) - 3)):
+        before = sum(profile[y - 3 : y]) / 3
+        after = sum(profile[y : y + 3]) / 3
+        crosses = (before < threshold <= after) or (before >= threshold > after)
+        change = abs(after - before)
+        if crosses and change >= 2:
+            candidates.append((change, y, after - before))
+    return max(candidates, default=None)
 
 
 def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str):
@@ -124,25 +150,27 @@ def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str
     top, bottom = box["search_top"], box["search_base"]
     if method == "brightness_threshold":
         profile = _smooth(means, 7)
-        y = _sustained_crossing(profile, top, bottom, 150)
-        if y is None:
-            return None, 0.0, "No sustained row transition above gray level 150"
-        delta = profile[min(y + 4, height - 1)] - profile[max(0, y - 4)]
-        return y, min(1.0, max(0.0, delta / 40)), f"Smoothed row brightness crosses 150; local change {delta:.1f}"
+        transition = _threshold_transition(profile, top, bottom, 150)
+        if transition is None:
+            return None, 0.0, "No sustained row transition across gray level 150"
+        change, y, signed_change = transition
+        direction = "rises" if signed_change > 0 else "falls"
+        return y, min(1.0, change / 40), f"Smoothed row brightness {direction} across 150; change {signed_change:.1f}"
     if method == "brightness_edge":
         profile = _smooth(means, 5)
-        candidates = [(profile[y] - profile[y - 1], y) for y in range(max(1, top), min(bottom, height))]
+        candidates = [(abs(profile[y] - profile[y - 1]), y, profile[y] - profile[y - 1]) for y in range(max(1, top), min(bottom, height))]
         if not candidates:
             return None, 0.0, "No rows in the surface search interval"
-        peak, y = max(candidates)
-        scores = [max(0.0, value) for value, _ in candidates]
+        peak, y, signed_peak = max(candidates)
+        scores = [value for value, _, _ in candidates]
         median = sorted(scores)[len(scores) // 2]
         deviations = sorted(abs(value - median) for value in scores)
         mad = deviations[len(deviations) // 2]
         confidence = min(1.0, max(0.0, (peak - median) / (peak + 2 * mad + 1e-6)))
         if peak <= 1.5:
-            return None, confidence, "No strong positive brightness edge in the surface interval"
-        return y, confidence, f"Largest positive row brightness step {peak:.1f}"
+            return None, confidence, "No strong brightness edge in the surface interval"
+        direction = "rising" if signed_peak > 0 else "falling"
+        return y, confidence, f"Largest {direction} row brightness step {peak:.1f}"
     if method == "bright_pixels":
         span = x1 - x0
         ratios = []
@@ -151,11 +179,12 @@ def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str
             count = sum(gray[offset + x] >= 155 for x in range(x0, x1))
             ratios.append(count / span)
         profile = _smooth(ratios, 7)
-        y = _sustained_crossing(profile, top, bottom, 0.55)
-        if y is None:
-            return None, 0.0, "No sustained row with at least 55% of pixels at gray level 155 or higher"
-        delta = profile[min(y + 4, height - 1)] - profile[max(0, y - 4)]
-        return y, min(1.0, max(0.0, delta / 0.35)), f"At least 55% of pixels at gray >=155; local fraction change {delta:.2f}"
+        transition = _threshold_transition(profile, top, bottom, 0.55)
+        if transition is None:
+            return None, 0.0, "No sustained row crossing the 55% bright-pixel threshold"
+        change, y, signed_change = transition
+        direction = "rises" if signed_change > 0 else "falls"
+        return y, min(1.0, change / 0.35), f"Bright-pixel fraction {direction} across 55%; change {signed_change:.2f}"
     raise ValueError(f"Unknown growth-analysis method: {method}")
 
 
@@ -278,6 +307,7 @@ def _load_result(folder: Path, session_id: str, version: str) -> dict:
         "total_frames": 0,
         "parameters": METHOD_PARAMETERS,
         "geometry": None,
+        "calibration": None,
         "reference_frames": {method: None for method in METHODS},
         "frames": [],
         "deleted_frames": [],
@@ -317,6 +347,7 @@ def reset_result(
     version: str,
     total_frames: int,
     deleted_frames: list[dict],
+    calibration: dict | None = None,
 ):
     """Start a clean active-frame pass while retaining annotations for soft-deleted photos."""
     folder = _version_folder(analysis_root, entry_id, session_id, version)
@@ -338,6 +369,7 @@ def reset_result(
         "total_frames": total_frames,
         "parameters": METHOD_PARAMETERS,
         "geometry": None,
+        "calibration": calibration,
         "reference_frames": {method: None for method in METHODS},
         "frames": [],
         "deleted_frames": list(unique.values()),
@@ -355,6 +387,7 @@ def process_frame(
     rotation_degrees: int,
     version: str = ANALYSIS_VERSION,
     total_frames: int = 0,
+    calibration: dict | None = None,
 ) -> dict:
     """Idempotently analyze one frame and atomically persist versioned results."""
     filename = frame.get("file")
@@ -407,7 +440,9 @@ def process_frame(
                 }
         else:
             previous = next((item for item in reversed(result["frames"]) if not item.get("duplicate_of")), None)
-            if box is None:
+            if calibration:
+                box = _calibrated_geometry(calibration, width, height)
+            elif box is None:
                 box = _detect_container(gray, width, height)
             elif previous:
                 prev_name = previous.get("file")
@@ -421,15 +456,19 @@ def process_frame(
                             motion_verified = motion_note == "Background stable" or moved
                             if moved:
                                 box = _detect_container(gray, width, height)
-                        else:
+                        elif not calibration:
                             moved = True
                             motion_verified = False
                             motion_note = "Image orientation or dimensions changed"
-            if not moved:
+            if not moved or calibration:
                 result["geometry"] = box
             for method in METHODS:
                 surface, confidence, reason = _detect_surface(gray, width, height, box, method)
                 reference = result["reference_frames"].get(method)
+                baseline_y = round(float(calibration["surface_y"]) * height) if calibration else None
+                is_reference_frame = calibration and frame.get("id") == calibration.get("reference_frame_id")
+                if is_reference_frame:
+                    surface, confidence, reason = baseline_y, 1.0, "User-marked initial surface"
                 reliable = (
                     surface is not None
                     and confidence >= 0.20
@@ -438,7 +477,17 @@ def process_frame(
                     and bool(box.get("confidence", 0) >= 0.08)
                 )
                 reference_surface = reference.get("surface_y") if reference else None
-                if reliable and reference is None:
+                if calibration:
+                    reference_surface = baseline_y
+                    initial_height = box["base"] - baseline_y
+                    reference = {
+                        "frame_id": calibration.get("reference_frame_id"),
+                        "file": calibration.get("reference_file"),
+                        "surface_y": baseline_y,
+                        "fraction": initial_height / max(1, box["base"] - box["top"]),
+                    }
+                    result["reference_frames"][method] = reference
+                elif reliable and reference is None:
                     reference = {
                         "frame_id": frame.get("id"),
                         "file": filename,
@@ -485,6 +534,8 @@ def process_frame(
                 _annotate(rgb, gray, box, method, measurement, annotation_path)
                 row["methods"][method] = measurement
             result["geometry"] = box
+            if calibration:
+                result["calibration"] = calibration
     except Exception as err:
         row["error"] = f"{type(err).__name__}: {err}"
         for method in METHODS:
@@ -539,6 +590,7 @@ def list_versions(analysis_root: Path, entry_id: str, session_id: str) -> list[d
                         "total_frames",
                         "reference_frames",
                         "parameters",
+                        "calibration",
                         "frames",
                         "deleted_frames",
                     )
