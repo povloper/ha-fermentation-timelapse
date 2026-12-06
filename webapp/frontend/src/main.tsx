@@ -183,6 +183,7 @@ function SessionFrameScrubber({session,measurements,onDelete}:{session:Session;m
  const singlePhoto=lastIndex===0;
  const durationEnd=session.status==='finished'&&session.ended_at?new Date(session.ended_at).getTime():now;
  const sessionDuration=durationLabel(durationEnd-new Date(session.started_at).getTime());
+ const frameDuration=durationLabel(new Date(measurement.measured_at).getTime()-new Date(session.started_at).getTime());
  return <section className="session-frame-scrubber" aria-label="Navega pels fotogrames de la sessió">
   <div className="scrubber-stage">{measurement.image_annotated?<StablePhoto src={`/api/images/${measurement.image_annotated}`} alt={`Fotograma ${frameIndex+1} de ${measurements.length}`}/>:<div className="photo-placeholder"><Camera/></div>}<button className="scrubber-delete" title="Mou aquesta foto a la paperera" aria-label="Mou aquesta foto a la paperera" onClick={()=>onDelete(measurement)}><MoreHorizontal size={19}/></button></div>
   <div className="scrubber-controls">
@@ -190,7 +191,7 @@ function SessionFrameScrubber({session,measurements,onDelete}:{session:Session;m
    <DisabledHint disabled={singlePhoto} reason="Afegeix una segona foto per activar el control de fotogrames."><input aria-label="Selecciona un fotograma" type="range" min={0} max={lastIndex} step={1} value={frameIndex} disabled={singlePhoto} onChange={event=>setFrameIndex(Number(event.target.value))}/></DisabledHint>
    <DisabledHint disabled={singlePhoto||frameIndex===lastIndex} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a l’última foto.'}><button className="scrubber-step" aria-label="Fotograma següent" disabled={singlePhoto||frameIndex===lastIndex} onClick={()=>setFrameIndex(index=>Math.min(lastIndex,index+1))}><ChevronRight size={18}/></button></DisabledHint>
   </div>
-  <div className="scrubber-caption"><div><b>Fotograma {frameIndex+1} de {measurements.length}</b><time>{fmtDate(measurement.measured_at)}</time></div><div className="scrubber-duration"><Clock3 size={14}/><span>{session.status==='finished'?'Va trigar':'Porta'}</span><strong>{sessionDuration}</strong></div></div>
+  <div className="scrubber-caption"><div><b>Fotograma {frameIndex+1} de {measurements.length}</b><time>{fmtDate(measurement.measured_at)}</time></div><div className="scrubber-timings"><div className="scrubber-duration"><Clock3 size={14}/><span>{session.status==='finished'?'Va trigar':'Porta'}</span><strong>{sessionDuration}</strong></div><div className="scrubber-duration"><Clock3 size={14}/><span>Fotograma als</span><strong>{frameDuration}</strong></div></div></div>
   <MeasurementInfo measurement={measurement}/>
  </section>
 }
