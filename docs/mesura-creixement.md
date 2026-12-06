@@ -12,7 +12,7 @@ El navegador de creixement permet passar els fotogrames amb un slider i veure la
 
 ## Funcionament i límits
 
-El backend escala la caixa normalitzada a la mida pròpia de cada foto i busca transicions de brillantor en ambdues direccions. Les caigudes visibles també produeixen factors inferiors a `x1.00`. Les fotos duplicades es conserven a la sessió però s'exclouen del creixement per evitar comptar una captura repetida. Les imatges originals no es modifiquen; anotacions i resultats versionats es desen sota `/data/web/analysis/<session-id>/<algorithm-version>/`.
+El backend escala la caixa normalitzada a la mida pròpia de cada foto i busca transicions de brillantor en ambdues direccions, a prop de la superfície fiable anterior. Això evita confondre-la amb la base del pot o una altra vora de la imatge; si no troba una transició plausible, deixa aquell detector sense dada fiable en lloc de dibuixar un salt fals. Les caigudes visibles també produeixen factors inferiors a `x1.00`. Les fotos duplicades es conserven a la sessió però s'exclouen del creixement per evitar comptar una captura repetida. Les imatges originals no es modifiquen; anotacions i resultats versionats es desen sota `/data/web/analysis/<session-id>/<algorithm-version>/`.
 
 Els detectors només estimen el canvi d'altura dins la zona que marques. Reflexos, ombres, canvis de llum, moviment de càmera o un enquadrament inconsistent poden donar deteccions poc fiables. Revisa les anotacions abans d'utilitzar les mesures. No s'utilitza ML, GPU ni cap servei extern d'algoritmes.
 

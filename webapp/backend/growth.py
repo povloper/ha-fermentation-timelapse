@@ -14,7 +14,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from storage import write_metadata
 
-ANALYSIS_VERSION = "2.0.0"
+ANALYSIS_VERSION = "2.1.0"
 METHODS = ("brightness_threshold", "brightness_edge", "bright_pixels")
 METHOD_PARAMETERS = {
     "brightness_threshold": {"gray_threshold": 150, "smoothing_rows": 7, "transition_window_rows": 3},
@@ -131,8 +131,12 @@ def _calibrated_geometry(calibration: dict, width: int, height: int) -> dict:
     }
 
 
-def _threshold_transition(profile: list[float], start: int, end: int, threshold: float):
+def _threshold_transition(profile: list[float], start: int, end: int, threshold: float, expected_y: float | None = None):
     """Find the strongest sustained threshold crossing in either direction."""
+    if expected_y is not None:
+        drift = max(8, round((end - start) * 0.20))
+        start = max(start, round(expected_y) - drift)
+        end = min(end, round(expected_y) + drift)
     candidates = []
     for y in range(max(start + 3, 3), min(end - 3, len(profile) - 3)):
         before = sum(profile[y - 3 : y]) / 3
@@ -141,16 +145,18 @@ def _threshold_transition(profile: list[float], start: int, end: int, threshold:
         change = abs(after - before)
         if crosses and change >= 2:
             candidates.append((change, y, after - before))
+    if expected_y is not None and candidates:
+        return min(candidates, key=lambda item: (abs(item[1] - expected_y), -item[0]))
     return max(candidates, default=None)
 
 
-def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str):
+def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str, expected_y: float | None = None):
     x0, x1 = box["roi_left"], box["roi_right"]
     means = _row_means(gray, width, height, x0, x1)
     top, bottom = box["search_top"], box["search_base"]
     if method == "brightness_threshold":
         profile = _smooth(means, 7)
-        transition = _threshold_transition(profile, top, bottom, 150)
+        transition = _threshold_transition(profile, top, bottom, 150, expected_y)
         if transition is None:
             return None, 0.0, "No sustained row transition across gray level 150"
         change, y, signed_change = transition
@@ -158,7 +164,12 @@ def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str
         return y, min(1.0, change / 40), f"Smoothed row brightness {direction} across 150; change {signed_change:.1f}"
     if method == "brightness_edge":
         profile = _smooth(means, 5)
-        candidates = [(abs(profile[y] - profile[y - 1]), y, profile[y] - profile[y - 1]) for y in range(max(1, top), min(bottom, height))]
+        edge_top, edge_bottom = top, bottom
+        if expected_y is not None:
+            drift = max(8, round((bottom - top) * 0.12))
+            edge_top = max(top, round(expected_y) - drift)
+            edge_bottom = min(bottom, round(expected_y) + drift)
+        candidates = [(abs(profile[y] - profile[y - 1]), y, profile[y] - profile[y - 1]) for y in range(max(1, edge_top), min(edge_bottom, height))]
         if not candidates:
             return None, 0.0, "No rows in the surface search interval"
         peak, y, signed_peak = max(candidates)
@@ -169,6 +180,8 @@ def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str
         confidence = min(1.0, max(0.0, (peak - median) / (peak + 2 * mad + 1e-6)))
         if peak <= 1.5:
             return None, confidence, "No strong brightness edge in the surface interval"
+        if expected_y is not None and confidence < 0.20:
+            return None, confidence, "No confident brightness edge near the previous surface"
         direction = "rising" if signed_peak > 0 else "falling"
         return y, confidence, f"Largest {direction} row brightness step {peak:.1f}"
     if method == "bright_pixels":
@@ -179,7 +192,7 @@ def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str
             count = sum(gray[offset + x] >= 155 for x in range(x0, x1))
             ratios.append(count / span)
         profile = _smooth(ratios, 7)
-        transition = _threshold_transition(profile, top, bottom, 0.55)
+        transition = _threshold_transition(profile, top, bottom, 0.55, expected_y)
         if transition is None:
             return None, 0.0, "No sustained row crossing the 55% bright-pixel threshold"
         change, y, signed_change = transition
@@ -463,7 +476,25 @@ def process_frame(
             if not moved or calibration:
                 result["geometry"] = box
             for method in METHODS:
-                surface, confidence, reason = _detect_surface(gray, width, height, box, method)
+                expected_surface_y = None
+                if calibration:
+                    baseline_y = round(float(calibration["surface_y"]) * height)
+                    expected_surface_y = baseline_y
+                    for prior_frame in reversed(result["frames"]):
+                        prior_method = (prior_frame.get("methods") or {}).get(method) or {}
+                        prior_surface = prior_method.get("surface_y")
+                        prior_top, prior_base = prior_method.get("pot_top_y"), prior_method.get("pot_base_y")
+                        if (
+                            prior_method.get("reliable")
+                            and all(isinstance(value, (int, float)) for value in (prior_surface, prior_top, prior_base))
+                            and prior_base > prior_top
+                        ):
+                            relative_surface = (prior_surface - prior_top) / (prior_base - prior_top)
+                            expected_surface_y = round(box["top"] + relative_surface * (box["base"] - box["top"]))
+                            break
+                surface, confidence, reason = _detect_surface(
+                    gray, width, height, box, method, expected_surface_y
+                )
                 reference = result["reference_frames"].get(method)
                 baseline_y = round(float(calibration["surface_y"]) * height) if calibration else None
                 is_reference_frame = calibration and frame.get("id") == calibration.get("reference_frame_id")
