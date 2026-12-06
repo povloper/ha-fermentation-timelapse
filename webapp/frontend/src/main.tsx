@@ -63,6 +63,7 @@ function App(){
    if(window.location.pathname!==path){if(replace)window.history.replaceState(null,'',path);else window.history.pushState(null,'',path)}
    applyRoute({page:next,sessionId});
  }
+ useEffect(()=>{window.scrollTo({top:0,behavior:'auto'})},[page,selected]);
  async function refresh(){
    try{const [sessionData,measurementData,health,blink]=await Promise.all([api<Session[]>('/api/sessions?include_deleted=true'),api<Measurement[]>('/api/measurements?include_deleted=true'),api<any>('/api/health'),api<BlinkStatus>('/api/blink/status')]);setSessions(sessionData);setMeasurements(measurementData);setBlinkStatus(blink);setVersion(health.version||'');if(selected&&!sessionData.some(s=>s.id===selected&&!s.deleted_at))navigate('sessions','',true)}
    catch(e){setError(String(e))}
