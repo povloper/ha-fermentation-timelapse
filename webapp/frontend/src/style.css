@@ -204,3 +204,7 @@ body{font-size:14px;color:#1f2c23}
  .detail-actions .disabled-hint>button,.detail-actions>button,.detail-actions>a{width:100%;min-width:0;min-height:54px;padding:9px 7px;white-space:normal;text-align:center;line-height:1.2;overflow-wrap:anywhere}
  .detail-actions svg{flex:none}
 }
+.scrubber-stage,.analysis-frame-stage{height:auto;min-height:0;max-height:none}
+.scrubber-stage img,.analysis-frame-stage img{width:auto;height:auto;max-width:100%;max-height:min(72vh,700px);object-fit:contain}
+.scrubber-stage>.photo-placeholder,.analysis-frame-stage>.analysis-photo-missing{min-height:220px}
+@media(max-width:600px){.scrubber-stage img,.analysis-frame-stage img{max-height:min(72vh,620px)}}
