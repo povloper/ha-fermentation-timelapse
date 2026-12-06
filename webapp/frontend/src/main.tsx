@@ -19,6 +19,7 @@ async function api<T=any>(url:string, init?:RequestInit):Promise<T>{
 }
 const fmtDate=(date:string)=>new Date(date).toLocaleString('ca-ES',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 const intervalLabel=(seconds:number)=>seconds>=3600?`${(seconds/3600).toFixed(seconds%3600?1:0)} h`:`${Math.round(seconds/60)} min`;
+const durationLabel=(milliseconds:number)=>{const totalMinutes=Math.max(0,Math.floor(milliseconds/60000)),days=Math.floor(totalMinutes/1440),hours=Math.floor((totalMinutes%1440)/60),minutes=totalMinutes%60;if(days)return `${days} d ${hours} h`;if(hours)return `${hours} h ${minutes} min`;return `${minutes} min`};
 const statusText=(status:string)=>({running:'En curs',paused:'Pausada',finished:'Finalitzada',deleted:'A la paperera'}[status]||status);
 function routeFromPath(pathname:string):Route{
  const parts=pathname.split('/').filter(Boolean);
@@ -137,7 +138,7 @@ function SessionDetail({session:s,measurements,onAction,onUpload,onDeleteMeasure
  const running=s.status==='running',paused=s.status==='paused',hasPhotos=measurements.some(m=>m.image_original),hasFrame=measurements.some(m=>m.session_frame);
  return <><section className="detail-summary"><div className="detail-status"><span className={`status-pill status-${s.status}`}><i/>{statusText(s.status)}</span><span>Iniciada {fmtDate(s.started_at)}</span>{s.ended_at&&<span>· Finalitzada {fmtDate(s.ended_at)}</span>}</div><div className="detail-stats"><div><span>FOTOS</span><b>{measurements.length}</b></div><div><span>INTERVAL</span><b>{intervalLabel(s.interval_seconds)}</b></div><div><span>CREIXEMENT</span><b>{s.growth_calibration?'Configurat':'Defineix caixa i línia'}</b></div><div><span>ÚLTIMA CAPTURA</span><b>{measurements.length?fmtDate(measurements.at(-1)!.measured_at):'Pendent'}</b></div></div>{s.last_error&&<div className="warning-banner">Última captura: {s.last_error}</div>}<div className="detail-actions">{running&&<><DisabledHint disabled={busy||captureBusy} reason={captureBusy?'Ja s’està capturant una foto.':'Espera que acabi l’operació en curs.'}><button className="primary-button" onClick={()=>onAction(s,'capture')} disabled={busy||captureBusy}><Camera size={16}/>{captureBusy?'Capturant…':'Captura ara'}</button></DisabledHint><DisabledHint disabled={busy} reason="Espera que acabi l’operació en curs."><button className="soft-button" onClick={()=>onAction(s,'pause')} disabled={busy}><Pause size={15}/>Pausa</button></DisabledHint></>}{paused&&<><DisabledHint disabled={busy} reason="Espera que acabi l’operació en curs."><button className="primary-button" onClick={()=>onAction(s,'resume')} disabled={busy}><Play size={15}/>Reprèn sessió</button></DisabledHint></>}{(running||paused)&&<DisabledHint disabled={busy} reason="Espera que acabi l’operació en curs."><button className="soft-button finish-action" onClick={()=>onAction(s,'finish')} disabled={busy}><Check size={15}/>Finalitza</button></DisabledHint>}<button className="soft-button" onClick={onUpload}><ImagePlus size={15}/>Afegeix foto manual</button><button className="soft-button" onClick={onAnalysis}><TrendingUp size={15}/>Analitza creixement</button><DisabledHint disabled={!hasFrame} reason="Afegeix una foto a la sessió per definir-hi la caixa i la línia."><button className="soft-button" onClick={onCalibration} disabled={!hasFrame}><TrendingUp size={15}/>{s.growth_calibration?'Canvia caixa i línia':'Defineix caixa i línia'}</button></DisabledHint><DisabledHint disabled={busy||!hasPhotos} reason={busy?'Espera que acabi l’operació en curs.':'Afegeix almenys una fotografia a la sessió.'}><button className="soft-button" onClick={onVideo} disabled={busy||!hasPhotos}><Film size={15}/>{busy?'Generant…':'Genera timelapse'}</button></DisabledHint>{s.video_available&&<a className="soft-button video-download" href={`/api/sessions/${s.id}/video`}><Film size={15}/>Descarrega vídeo</a>}</div></section>
  <section className="section-heading"><div><div className="eyebrow">LÍNIA DEL TEMPS</div><h2>Fotografies i mesures</h2></div><span className="count-label">{measurements.length} REGISTRES</span></section>
- {measurements.length>0&&<SessionFrameScrubber key={s.id} measurements={measurements} onDelete={onDeleteMeasurement}/>}
+ {measurements.length>0&&<SessionFrameScrubber key={s.id} session={s} measurements={measurements} onDelete={onDeleteMeasurement}/>}
  {!measurements.length&&<div className="empty-state compact-empty"><div className="empty-symbol"><Camera/></div><h3>La sessió ha començat</h3><p>{s.last_error||'Quan arribi l’interval següent, aquí apareixerà la captura automàtica.'} També pots pujar fotos que ja tens.</p><button className="primary-button" onClick={onUpload}><ImagePlus size={16}/>Afegeix una fotografia</button></div>}</>
 }
 
@@ -157,9 +158,11 @@ function StablePhoto({src,alt,className}:{src:string;alt:string;className?:strin
  return <img src={displayedSrc} alt={alt} className={className} draggable={false}/>;
 }
 
-function SessionFrameScrubber({measurements,onDelete}:{measurements:Measurement[];onDelete:(measurement:Measurement)=>void}){
+function SessionFrameScrubber({session,measurements,onDelete}:{session:Session;measurements:Measurement[];onDelete:(measurement:Measurement)=>void}){
  const [frameIndex,setFrameIndex]=useState(()=>Math.max(0,measurements.length-1));
+ const [now,setNow]=useState(()=>Date.now());
  const previousLength=useRef(measurements.length);
+ useEffect(()=>{if(session.status==='finished')return;const timer=setInterval(()=>setNow(Date.now()),60000);return()=>clearInterval(timer)},[session.id,session.status]);
  useEffect(()=>{
    const wasLatest=previousLength.current;
    previousLength.current=measurements.length;
@@ -178,6 +181,8 @@ function SessionFrameScrubber({measurements,onDelete}:{measurements:Measurement[
  if(!measurement)return null;
  const lastIndex=measurements.length-1;
  const singlePhoto=lastIndex===0;
+ const durationEnd=session.status==='finished'&&session.ended_at?new Date(session.ended_at).getTime():now;
+ const sessionDuration=durationLabel(durationEnd-new Date(session.started_at).getTime());
  return <section className="session-frame-scrubber" aria-label="Navega pels fotogrames de la sessió">
   <div className="scrubber-stage">{measurement.image_annotated?<StablePhoto src={`/api/images/${measurement.image_annotated}`} alt={`Fotograma ${frameIndex+1} de ${measurements.length}`}/>:<div className="photo-placeholder"><Camera/></div>}<button className="scrubber-delete" title="Mou aquesta foto a la paperera" aria-label="Mou aquesta foto a la paperera" onClick={()=>onDelete(measurement)}><MoreHorizontal size={19}/></button></div>
   <div className="scrubber-controls">
@@ -185,7 +190,7 @@ function SessionFrameScrubber({measurements,onDelete}:{measurements:Measurement[
    <DisabledHint disabled={singlePhoto} reason="Afegeix una segona foto per activar el control de fotogrames."><input aria-label="Selecciona un fotograma" type="range" min={0} max={lastIndex} step={1} value={frameIndex} disabled={singlePhoto} onChange={event=>setFrameIndex(Number(event.target.value))}/></DisabledHint>
    <DisabledHint disabled={singlePhoto||frameIndex===lastIndex} reason={singlePhoto?'Afegeix una segona foto per navegar pels fotogrames.':'Ja ets a l’última foto.'}><button className="scrubber-step" aria-label="Fotograma següent" disabled={singlePhoto||frameIndex===lastIndex} onClick={()=>setFrameIndex(index=>Math.min(lastIndex,index+1))}><ChevronRight size={18}/></button></DisabledHint>
   </div>
-  <div className="scrubber-caption"><div><b>Fotograma {frameIndex+1} de {measurements.length}</b><time>{fmtDate(measurement.measured_at)}</time></div></div>
+  <div className="scrubber-caption"><div><b>Fotograma {frameIndex+1} de {measurements.length}</b><time>{fmtDate(measurement.measured_at)}</time></div><div className="scrubber-duration"><Clock3 size={14}/><span>{session.status==='finished'?'Va trigar':'Porta'}</span><strong>{sessionDuration}</strong></div></div>
   <MeasurementInfo measurement={measurement}/>
  </section>
 }
