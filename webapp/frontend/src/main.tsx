@@ -98,7 +98,7 @@ function App(){
  const heading:Record<Page,string>={sessions:'Sessions',session:current?.name||'Sessió',measurements:'Quadern de mesures',growth:'Creixement',trash:'Paperera'};
 
  return <div className="app-shell">
-  <aside className="sidebar"><div className="brand"><div className="brand-mark">f.</div><div>fermenta<span>DIARI DE PROCÉS</span></div></div><nav>
+  <aside className="sidebar"><div className="brand"><div className="brand-mark">f.</div><div>fermenta<span>DIARI DE PROCÉS</span></div>{version&&<span className="mobile-version">v{version}</span>}</div><nav>
    <button className={page==='sessions'||page==='session'?'selected':''} onClick={()=>go('sessions')}><Activity size={17}/>Sessions{active&&<i className="nav-dot"/>}</button>
    <button className={page==='measurements'?'selected':''} onClick={()=>go('measurements')}><ImagePlus size={17}/>Quadern</button>
    <button className={page==='growth'?'selected':''} onClick={()=>go('growth')}><TrendingUp size={17}/>Creixement</button>

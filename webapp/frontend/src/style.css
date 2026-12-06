@@ -217,6 +217,7 @@ body{font-size:14px;color:#1f2c23}
 .growth-series-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .growth-grid-line{stroke:#e5e9e1;stroke-width:.7;vector-effect:non-scaling-stroke}
 .analysis-intro{flex-wrap:wrap}
+.mobile-version{display:none}
 .calibration-content{display:grid;gap:14px}
 .calibration-content>p{margin:0;color:#526052;font-size:14px;line-height:1.55}
 .calibration-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -229,4 +230,5 @@ body{font-size:14px;color:#1f2c23}
 .calibration-hint{color:#526052;font-size:12px;font-weight:650;text-align:center}
 .calibration-actions{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .calibration-actions button{min-height:46px}
+@media(max-width:760px){.brand>.mobile-version{display:block;margin:0 2px 0 auto;padding:5px 8px;border:1px solid #ffffff30;border-radius:20px;background:#ffffff0d;color:#e5d28a;font:10px var(--mono);letter-spacing:0;white-space:nowrap}}
 @media(max-width:600px){.combined-growth-chart{padding:14px 12px}.combined-growth-chart .growth-chart{height:210px}.growth-legend{gap:7px 12px}.growth-legend>span{font-size:11px}.calibration-image-wrap,.calibration-image-wrap img{max-height:58vh}.calibration-actions{display:grid;grid-template-columns:1fr}.calibration-actions button{width:100%}}
