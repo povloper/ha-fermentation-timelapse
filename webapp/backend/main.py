@@ -231,7 +231,24 @@ def list_measurements(session_id: str | None = None, include_deleted: bool = Fal
 def serialize(row):
     result = dict(row)
     result["sensors"] = json.loads(result.pop("sensors_json"))
+    result["image_original_size_bytes"] = _image_size(IMAGE_DIR, result.get("image_original"))
+    result["image_annotated_size_bytes"] = _image_size(IMAGE_DIR, result.get("image_annotated"))
+    result["session_frame_size_bytes"] = None
+    if result.get("session_id") and result.get("session_frame"):
+        result["session_frame_size_bytes"] = _image_size(
+            DATA_DIR / "sessions" / result["session_id"] / "captures", result["session_frame"]
+        )
     return result
+
+
+def _image_size(folder: Path, filename: str | None) -> int | None:
+    if not filename or Path(filename).name != filename:
+        return None
+    try:
+        path = folder / filename
+        return path.stat().st_size if path.is_file() else None
+    except OSError:
+        return None
 
 
 class SessionCreate(BaseModel):
@@ -289,6 +306,10 @@ def session_summary(row):
             (item["id"],),
         ).fetchone()
     item["latest_measurement"] = dict(latest) if latest else None
+    if item["latest_measurement"]:
+        item["latest_measurement"]["image_annotated_size_bytes"] = _image_size(
+            IMAGE_DIR, item["latest_measurement"].get("image_annotated")
+        )
     item["measure_growth"] = bool(item["measure_growth"])
     item["video_available"] = (DATA_DIR / "sessions" / item["id"] / "timelapse.mp4").is_file()
     return item
@@ -518,6 +539,24 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
             and safe_filename
             and (DATA_DIR / "sessions" / session_id / "captures" / filename).is_file()
         )
+        item["source_size_bytes"] = (
+            _image_size(DATA_DIR / "sessions" / session_id / "captures", filename)
+            if safe_filename else None
+        )
+        version = analysis_result.get("analysis_version")
+        if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9._-]{1,40}", version):
+            analysis_folder = DATA_DIR / "web" / "analysis" / session_id / version / "annotated"
+            for method, result in (item.get("methods") or {}).items():
+                annotation = result.get("annotated_file") if isinstance(result, dict) else None
+                if (
+                    method in {"brightness_threshold", "brightness_edge", "bright_pixels"}
+                    and isinstance(annotation, str)
+                    and re.fullmatch(
+                        r"\d{6}_(brightness_threshold|brightness_edge|bright_pixels)\.jpg",
+                        annotation,
+                    )
+                ):
+                    result["annotated_size_bytes"] = _image_size(analysis_folder / method, annotation)
         frames.append(item)
         if source_deleted:
             deleted_processed += 1

@@ -235,3 +235,6 @@ body{font-size:14px;color:#1f2c23}
 .calibration-actions button{min-height:46px}
 @media(max-width:760px){.brand>.mobile-version{display:block;margin:0 2px 0 auto;padding:5px 8px;border:1px solid #ffffff30;border-radius:20px;background:#ffffff0d;color:#e5d28a;font:10px var(--mono);letter-spacing:0;white-space:nowrap}}
 @media(max-width:600px){.combined-growth-chart{padding:14px 12px}.combined-growth-chart .growth-chart{height:210px}.growth-legend{gap:7px 12px}.growth-legend>span{font-size:11px}.calibration-image-wrap,.calibration-image-wrap img{max-height:58vh}.calibration-actions{display:grid;grid-template-columns:1fr}.calibration-actions button{width:100%}}
+.image-size{position:absolute;right:10px;bottom:9px;padding:6px 8px;border-radius:4px;background:#24372bd9;color:#fff;font:9px var(--mono)}
+.tile-image-size{bottom:9px;left:10px;right:auto}
+.photo-size-caption{color:#818a7e;font:9px var(--mono)}

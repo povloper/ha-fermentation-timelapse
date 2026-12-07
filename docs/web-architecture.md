@@ -47,7 +47,7 @@ The session page can generate an MP4 timelapse with a timestamp, elapsed-time, a
 - `POST /api/blink/login`, `POST /api/blink/2fa`: connect and complete Blink verification.
 - `PUT /api/blink/camera`, `DELETE /api/blink/connection`: select camera or disconnect.
 - `POST /api/blink/capture`: capture directly from Blink.
-- `GET /api/measurements`: measurements, newest first.
+- `GET /api/measurements`: measurements, newest first, with byte sizes for stored original, annotated, and session-frame files when available.
 - `POST /api/measurements`: multipart manual measurement and optional image.
 - `GET /api/sessions`: session list and capture status.
 - `POST /api/sessions`: start a session; `PATCH` updates its name, interval, and image rotation.
