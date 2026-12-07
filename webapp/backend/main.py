@@ -772,20 +772,36 @@ async def create_measurement(
         except Exception as exc:
             raise HTTPException(422, "Uploaded file is not a supported image") from exc
         IMAGE_DIR.mkdir(parents=True, exist_ok=True)
-        extension = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif", "TIFF": ".tiff"}.get(image_format.upper(), ".img")
+        is_blink_capture = any(key.startswith("blink.") for key in extra)
+        stored_payload = payload
+        if is_blink_capture and image_format.upper() == "JPEG":
+            compressed = BytesIO()
+            original.save(compressed, format="JPEG", quality=84, optimize=True, progressive=True)
+            candidate = compressed.getvalue()
+            if len(candidate) < len(payload):
+                stored_payload = candidate
+        extension = (
+            ".jpg" if is_blink_capture and image_format.upper() == "JPEG"
+            else {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif", "TIFF": ".tiff"}.get(image_format.upper(), ".img")
+        )
         original_name, annotated_name = f"{record_id}{extension}", f"{record_id}-annotated.jpg"
-        (IMAGE_DIR / original_name).write_bytes(payload)
+        (IMAGE_DIR / original_name).write_bytes(stored_payload)
         rotated = original.rotate(rotation_degrees, expand=True) if rotation_degrees else original.copy()
         if session_id:
             measured_dt = datetime.fromisoformat(measured.replace("Z", "+00:00")).astimezone(timezone.utc)
             session_frame = f"{frame_number:06d}_{measured_dt.strftime('%Y%m%d_%H%M%S')}.jpg"
             frame_dir = DATA_DIR / "sessions" / session_id / "captures"
             frame_dir.mkdir(parents=True, exist_ok=True)
-            rotated.save(frame_dir / session_frame, "JPEG", quality=94)
+            frame_path = frame_dir / session_frame
+            if is_blink_capture and image_format.upper() == "JPEG" and not rotation_degrees:
+                frame_path.write_bytes(stored_payload)
+            else:
+                rotated.save(frame_path, "JPEG", quality=86, optimize=True, progressive=True)
         extra["_image"] = {
             "filename": image.filename,
             "content_type": image.content_type,
             "size_bytes": len(payload),
+            "stored_size_bytes": len(stored_payload),
             "format": image_format,
             "width": image_width,
             "height": image_height,
@@ -799,7 +815,7 @@ async def create_measurement(
         padding = max(12, annotated.width // 70)
         draw.rounded_rectangle((padding, padding, bounds[2] + padding * 3, bounds[3] + padding * 3), radius=padding, fill=(0, 0, 0, 175))
         draw.text((padding * 2, padding * 2), label, fill="white", font=font, stroke_width=1, stroke_fill="black")
-        annotated.save(IMAGE_DIR / annotated_name, "JPEG", quality=92)
+        annotated.save(IMAGE_DIR / annotated_name, "JPEG", quality=86, optimize=True, progressive=True)
     now = datetime.now(timezone.utc).isoformat()
     with connect() as db:
         db.execute("""INSERT INTO measurements (
