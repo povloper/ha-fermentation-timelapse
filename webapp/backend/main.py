@@ -79,6 +79,7 @@ def migrate() -> None:
             ("session_frame", "TEXT"),
             ("deleted_at", "TEXT"),
             ("deleted_by_session", "INTEGER NOT NULL DEFAULT 0"),
+            ("rotation_degrees", "INTEGER"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE measurements ADD COLUMN {name} {kind}")
@@ -105,6 +106,7 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (3, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (4, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (5, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (6, ?)", (datetime.now(timezone.utc).isoformat(),))
 
 
 async def session_scheduler():
@@ -270,6 +272,10 @@ class SessionUpdate(BaseModel):
 class GrowthCalibrationUpdate(BaseModel):
     box: dict[str, float]
     surface_y: float
+
+
+class MeasurementRotationUpdate(BaseModel):
+    rotation_degrees: int = Field(ge=0, le=270)
 
 
 def _session_growth_calibration(session_id: str):
@@ -481,6 +487,75 @@ def restore_measurement(measurement_id: str):
             raise HTTPException(404, "Deleted measurement not found")
         row = db.execute("SELECT * FROM measurements WHERE id=?", (measurement_id,)).fetchone()
     return serialize(row)
+
+
+@app.put("/api/measurements/{measurement_id}/rotation")
+def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUpdate):
+    if body.rotation_degrees not in {0, 90, 180, 270}:
+        raise HTTPException(422, "Rotation must be 0, 90, 180 or 270 degrees")
+    with connect() as db:
+        row = db.execute(
+            "SELECT measurements.*,sessions.rotation_degrees AS session_rotation "
+            "FROM measurements LEFT JOIN sessions ON sessions.id=measurements.session_id "
+            "WHERE measurements.id=? AND measurements.deleted_at IS NULL",
+            (measurement_id,),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Measurement not found")
+        if not row["image_original"]:
+            raise HTTPException(409, "This measurement has no saved original image")
+        original_path = IMAGE_DIR / row["image_original"]
+        if not original_path.is_file():
+            raise HTTPException(404, "Original image not found")
+        try:
+            with Image.open(original_path) as source:
+                source.load()
+                rotated = source.convert("RGB").rotate(body.rotation_degrees, expand=True)
+        except Exception as exc:
+            raise HTTPException(422, "The saved original image cannot be opened") from exc
+
+        annotated_name = row["image_annotated"] or f"{measurement_id}-annotated.jpg"
+        annotated_path = IMAGE_DIR / annotated_name
+        annotated = rotated.copy()
+        draw = ImageDraw.Draw(annotated, "RGBA")
+        label = f"{row['temperature']:.1f} °C"
+        font = ImageFont.load_default(size=max(18, annotated.width // 28))
+        bounds = draw.textbbox((0, 0), label, font=font, stroke_width=1)
+        padding = max(12, annotated.width // 70)
+        draw.rounded_rectangle(
+            (padding, padding, bounds[2] + padding * 3, bounds[3] + padding * 3),
+            radius=padding,
+            fill=(0, 0, 0, 175),
+        )
+        draw.text(
+            (padding * 2, padding * 2), label, fill="white", font=font,
+            stroke_width=1, stroke_fill="black",
+        )
+        annotated.save(annotated_path, "JPEG", quality=86, optimize=True, progressive=True)
+
+        if row["session_id"] and row["session_frame"]:
+            frame_dir = DATA_DIR / "sessions" / row["session_id"] / "captures"
+            frame_dir.mkdir(parents=True, exist_ok=True)
+            rotated.save(frame_dir / row["session_frame"], "JPEG", quality=86, optimize=True, progressive=True)
+            first = db.execute(
+                "SELECT id FROM measurements WHERE session_id=? AND deleted_at IS NULL "
+                "AND session_frame IS NOT NULL ORDER BY measured_at,id LIMIT 1",
+                (row["session_id"],),
+            ).fetchone()
+            current_rotation = row["rotation_degrees"]
+            if current_rotation is None:
+                current_rotation = row["session_rotation"] or 0
+            if first and first["id"] == measurement_id and current_rotation != body.rotation_degrees:
+                db.execute(
+                    "UPDATE sessions SET growth_box_json=NULL,growth_surface_y=NULL WHERE id=?",
+                    (row["session_id"],),
+                )
+        db.execute(
+            "UPDATE measurements SET image_annotated=?,rotation_degrees=? WHERE id=?",
+            (annotated_name, body.rotation_degrees, measurement_id),
+        )
+        updated = db.execute("SELECT * FROM measurements WHERE id=?", (measurement_id,)).fetchone()
+    return serialize(updated)
 
 
 def _session_frames(session_id: str):
@@ -859,10 +934,12 @@ async def create_measurement(
     with connect() as db:
         db.execute("""INSERT INTO measurements (
             id, measured_at, temperature, humidity, wifi_signal, wifi_ssid, battery, pressure,
-            sensors_json, notes, image_original, image_annotated, created_at, session_id, session_frame, deleted_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)""",
+            sensors_json, notes, image_original, image_annotated, created_at, session_id, session_frame, deleted_at,
+            rotation_degrees
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)""",
             (record_id, measured, temperature, humidity, wifi_signal, wifi_ssid, battery, pressure,
-             json.dumps(extra, ensure_ascii=False), notes, original_name, annotated_name, now, session_id, session_frame))
+             json.dumps(extra, ensure_ascii=False), notes, original_name, annotated_name, now, session_id, session_frame,
+             rotation_degrees))
         row = db.execute("SELECT * FROM measurements WHERE id=?", (record_id,)).fetchone()
     if session_id and session_frame:
         with connect() as db:
