@@ -1,25 +1,25 @@
 """Fermentation journal API with durable SQLite and annotated image storage."""
 from __future__ import annotations
 
+import asyncio
 import json
+import math
 import mimetypes
 import os
 import re
+import secrets
 import sqlite3
 import uuid
-import asyncio
-import math
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import FileResponse, Response
-from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
-from PIL import Image, ImageDraw, ImageFont
 from blink_client import BlinkConnectionError, BlinkRateLimitError, BlinkService
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from PIL import Image, ImageDraw, ImageFont
+from pydantic import BaseModel, Field
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 DB_PATH = DATA_DIR / "fermentation.sqlite3"
@@ -64,6 +64,17 @@ def connect() -> sqlite3.Connection:
     return db
 
 
+SESSION_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ123456789"
+
+
+def _new_session_code(db: sqlite3.Connection) -> str:
+    """Return an unused four-character code, including soft-deleted sessions."""
+    while True:
+        code = "".join(secrets.choice(SESSION_CODE_ALPHABET) for _ in range(4))
+        if db.execute("SELECT 1 FROM sessions WHERE session_code=?", (code,)).fetchone() is None:
+            return code
+
+
 def migrate() -> None:
     with connect() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS measurements (
@@ -102,6 +113,20 @@ def migrate() -> None:
             db.execute("ALTER TABLE sessions ADD COLUMN growth_box_json TEXT")
         if "growth_surface_y" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN growth_surface_y REAL")
+        if "session_code" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN session_code TEXT")
+        for row in db.execute("SELECT id FROM sessions WHERE session_code IS NULL OR session_code=''").fetchall():
+            db.execute("UPDATE sessions SET session_code=? WHERE id=?", (_new_session_code(db), row["id"]))
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_code ON sessions(session_code)")
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS sessions_code_required
+            BEFORE INSERT ON sessions
+            WHEN NEW.session_code IS NULL OR length(NEW.session_code) != 4
+                 OR NEW.session_code GLOB '*[^{SESSION_CODE_ALPHABET}]*'
+            BEGIN SELECT RAISE(ABORT, 'Invalid session code'); END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS sessions_code_immutable
+            BEFORE UPDATE OF session_code ON sessions
+            WHEN NEW.session_code != OLD.session_code
+            BEGIN SELECT RAISE(ABORT, 'Session code cannot be changed'); END""")
         db.execute("UPDATE sessions SET measure_growth=1 WHERE measure_growth=0")
         db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)")
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (1, ?)", (datetime.now(timezone.utc).isoformat(),))
@@ -112,6 +137,7 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (6, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (7, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (8, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (9, ?)", (datetime.now(timezone.utc).isoformat(),))
 
 
 async def session_scheduler():
@@ -237,6 +263,7 @@ async def capture_from_blink(session_id: str | None = None):
     except BlinkConnectionError as exc:
         raise HTTPException(503, str(exc)) from exc
     from io import BytesIO
+
     from starlette.datastructures import UploadFile as StarletteUploadFile
 
     image = StarletteUploadFile(
@@ -385,6 +412,8 @@ async def create_session(body: SessionCreate):
     available_cameras = blink_status["cameras"]
     camera_name = body.camera_name or (available_cameras[0]["name"] if available_cameras else None)
     with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        session_code = _new_session_code(db)
         running = db.execute("SELECT id FROM sessions WHERE status='running' AND deleted_at IS NULL LIMIT 1").fetchone()
         first_capture_at = (
             now.isoformat()
@@ -394,8 +423,8 @@ async def create_session(body: SessionCreate):
             else None
         )
         db.execute(
-            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,camera_name,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at) VALUES (?,?, 'running', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
-            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, camera_name, int(body.measure_growth), body.growth_method, now.isoformat(), first_capture_at, now.isoformat()),
+            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,camera_name,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at,session_code) VALUES (?,?, 'running', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?, ?)",
+            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, camera_name, int(body.measure_growth), body.growth_method, now.isoformat(), first_capture_at, now.isoformat(), session_code),
         )
     if blink_status["connected"] and not running:
         try:

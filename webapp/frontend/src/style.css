@@ -243,3 +243,4 @@ body{font-size:14px;color:#1f2c23}
 .image-size{position:absolute;right:10px;bottom:9px;padding:6px 8px;border-radius:4px;background:#24372bd9;color:#fff;font:9px var(--mono)}
 .tile-image-size{bottom:9px;left:10px;right:auto}
 .photo-size-caption{color:#818a7e;font:9px var(--mono)}
+.session-code{display:inline-flex;align-items:center;width:max-content;border:1px solid #dfe4d9;border-radius:4px;padding:2px 6px;background:#eef1e8;color:#49664b;font:600 10px var(--mono);letter-spacing:.7px;line-height:1.35}.page-session-code{margin:0 0 7px}.tile-info .session-code{margin-bottom:5px}.trash-card>.session-code{margin-top:11px}

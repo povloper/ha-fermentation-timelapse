@@ -1,10 +1,9 @@
 import io
 
+import main
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-
-import main
 
 
 def test_create_and_list_measurement(tmp_path, monkeypatch):
@@ -44,6 +43,60 @@ def test_rejects_non_image_and_invalid_json(tmp_path, monkeypatch):
         assert client.post("/api/measurements", data={"temperature": "20", "sensors_json": "[]"}).status_code == 422
         response = client.post("/api/measurements", data={"temperature": "20"}, files={"image": ("bad.jpg", b"not an image", "image/jpeg")})
         assert response.status_code == 422
+
+
+def test_session_codes_are_unique_and_legacy_sessions_are_backfilled(tmp_path, monkeypatch):
+    import sqlite3
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
+    with sqlite3.connect(main.DB_PATH) as db:
+        db.execute("""CREATE TABLE sessions (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL,
+            interval_seconds INTEGER NOT NULL, measure_growth INTEGER NOT NULL,
+            growth_method TEXT NOT NULL, started_at TEXT NOT NULL, ended_at TEXT,
+            next_capture_at TEXT, last_error TEXT, deleted_at TEXT, created_at TEXT NOT NULL
+        )""")
+        for index in range(3):
+            db.execute(
+                "INSERT INTO sessions (id,name,status,interval_seconds,measure_growth,growth_method,started_at,created_at) VALUES (?,?,?,?,?,?,?,?)",
+                (str(index), f"legacy {index}", "finished", 300, 1, "all", "2024-01-01", "2024-01-01"),
+            )
+
+    main.migrate()
+    with main.connect() as db:
+        codes = [row[0] for row in db.execute("SELECT session_code FROM sessions ORDER BY id")]
+        assert len(set(codes)) == 3
+        assert all(len(code) == 4 and not set(code) & set("IO0") for code in codes)
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute("UPDATE sessions SET session_code=? WHERE id='1'", (codes[0],))
+        with pytest.raises(sqlite3.IntegrityError):
+            db.execute(
+                "INSERT INTO sessions (id,name,status,interval_seconds,measure_growth,growth_method,started_at,created_at,session_code) VALUES (?,?,?,?,?,?,?,?,?)",
+                ("duplicate", "duplicate", "finished", 300, 1, "all", "2024-01-01", "2024-01-01", codes[0]),
+            )
+    main.migrate()
+    with main.connect() as db:
+        assert [row[0] for row in db.execute("SELECT session_code FROM sessions ORDER BY id")] == codes
+
+
+def test_new_sessions_receive_distinct_four_character_codes(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
+    monkeypatch.setattr(main.blink_service, "start", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "close", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "status", lambda: {"connected": False, "cameras": [], "selected_camera": None})
+    with TestClient(main.app) as client:
+        codes = []
+        for _ in range(12):
+            response = client.post("/api/sessions", json={"name": "Prova"})
+            assert response.status_code == 201
+            code = response.json()["session_code"]
+            assert len(code) == 4 and not set(code) & set("IO0")
+            codes.append(code)
+        assert len(set(codes)) == len(codes)
 
 
 def test_blink_capture_saves_image_and_device_readings(tmp_path, monkeypatch):
@@ -97,8 +150,8 @@ def test_analysis_source_state_keeps_deleted_annotations_but_excludes_them_from_
     active_two = "000003_20240101_000200.jpg"
     with main.connect() as db:
         db.execute(
-            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,measure_growth,growth_method,started_at,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
-            (session_id, "test", "running", 300, 0, 1, "all", "2024-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00"),
+            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,measure_growth,growth_method,started_at,created_at,session_code) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (session_id, "test", "running", 300, 0, 1, "all", "2024-01-01T00:00:00+00:00", "2024-01-01T00:00:00+00:00", main._new_session_code(db)),
         )
         for index, (filename, deleted_at) in enumerate(((active_one, None), (deleted, "2024-01-01T00:02:00+00:00"), (active_two, None))):
             db.execute(
@@ -168,6 +221,7 @@ def test_reset_analysis_archives_deleted_frames_and_clears_active_reference(tmp_
 
 def test_reanalysis_moves_restored_photo_out_of_deleted_archive(tmp_path, monkeypatch):
     import asyncio
+
     import growth
 
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
@@ -196,8 +250,8 @@ def test_reanalysis_moves_restored_photo_out_of_deleted_archive(tmp_path, monkey
 
 
 def test_session_capture_endpoint_serves_retained_capture_and_rejects_traversal(tmp_path, monkeypatch):
-    from unittest.mock import AsyncMock
     import uuid
+    from unittest.mock import AsyncMock
 
     monkeypatch.setattr(main, "DATA_DIR", tmp_path)
     monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
