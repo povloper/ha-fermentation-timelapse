@@ -80,6 +80,7 @@ def migrate() -> None:
             ("deleted_at", "TEXT"),
             ("deleted_by_session", "INTEGER NOT NULL DEFAULT 0"),
             ("rotation_degrees", "INTEGER"),
+            ("image_updated_at", "TEXT"),
         ):
             if name not in columns:
                 db.execute(f"ALTER TABLE measurements ADD COLUMN {name} {kind}")
@@ -107,6 +108,7 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (4, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (5, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (6, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (7, ?)", (datetime.now(timezone.utc).isoformat(),))
 
 
 async def session_scheduler():
@@ -308,7 +310,7 @@ def session_summary(row):
             f"SELECT COUNT(*) FROM measurements WHERE session_id=?{visibility}", (item["id"],)
         ).fetchone()[0]
         latest = db.execute(
-            f"SELECT id, measured_at, temperature, humidity, wifi_signal, battery, image_annotated FROM measurements WHERE session_id=?{visibility} ORDER BY measured_at DESC LIMIT 1",
+            f"SELECT id, measured_at, temperature, humidity, wifi_signal, battery, image_annotated, image_updated_at, rotation_degrees FROM measurements WHERE session_id=?{visibility} ORDER BY measured_at DESC LIMIT 1",
             (item["id"],),
         ).fetchone()
     item["latest_measurement"] = dict(latest) if latest else None
@@ -545,14 +547,15 @@ def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUp
             current_rotation = row["rotation_degrees"]
             if current_rotation is None:
                 current_rotation = row["session_rotation"] or 0
-            if first and first["id"] == measurement_id and current_rotation != body.rotation_degrees:
+            rotation_changed = row["rotation_degrees"] is None or current_rotation != body.rotation_degrees
+            if first and first["id"] == measurement_id and rotation_changed:
                 db.execute(
                     "UPDATE sessions SET growth_box_json=NULL,growth_surface_y=NULL WHERE id=?",
                     (row["session_id"],),
                 )
         db.execute(
-            "UPDATE measurements SET image_annotated=?,rotation_degrees=? WHERE id=?",
-            (annotated_name, body.rotation_degrees, measurement_id),
+            "UPDATE measurements SET image_annotated=?,rotation_degrees=?,image_updated_at=? WHERE id=?",
+            (annotated_name, body.rotation_degrees, datetime.now(timezone.utc).isoformat(), measurement_id),
         )
         updated = db.execute("SELECT * FROM measurements WHERE id=?", (measurement_id,)).fetchone()
     return serialize(updated)
@@ -815,7 +818,7 @@ def get_growth_annotation(session_id: str, version: str, filename: str):
     path = (folder / "annotated" / match.group(1) / filename).resolve()
     if not path.is_relative_to(folder.resolve()) or not path.is_file():
         raise HTTPException(404, "Analysis annotation not found")
-    return FileResponse(path, media_type="image/jpeg")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/api/session-captures/{session_id}/{filename}")
@@ -826,7 +829,7 @@ def get_session_capture(session_id: str, filename: str):
     path = (capture_dir / filename).resolve()
     if not path.is_relative_to(capture_dir) or not path.is_file():
         raise HTTPException(404, "Session capture not found")
-    return FileResponse(path, media_type="image/jpeg")
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.post("/api/measurements", status_code=201)
@@ -935,11 +938,11 @@ async def create_measurement(
         db.execute("""INSERT INTO measurements (
             id, measured_at, temperature, humidity, wifi_signal, wifi_ssid, battery, pressure,
             sensors_json, notes, image_original, image_annotated, created_at, session_id, session_frame, deleted_at,
-            rotation_degrees
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)""",
+            rotation_degrees, image_updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)""",
             (record_id, measured, temperature, humidity, wifi_signal, wifi_ssid, battery, pressure,
              json.dumps(extra, ensure_ascii=False), notes, original_name, annotated_name, now, session_id, session_frame,
-             rotation_degrees))
+             rotation_degrees, now if original_name else None))
         row = db.execute("SELECT * FROM measurements WHERE id=?", (record_id,)).fetchone()
     if session_id and session_frame:
         with connect() as db:
@@ -995,7 +998,11 @@ def get_image(filename: str):
     path = IMAGE_DIR / filename
     if not path.is_file():
         raise HTTPException(404)
-    return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+    return FileResponse(
+        path,
+        media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream",
+        headers={"Cache-Control": "no-store, max-age=0"},
+    )
 
 
 @app.get("/assets/{filename:path}")
