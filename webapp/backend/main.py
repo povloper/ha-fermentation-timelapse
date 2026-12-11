@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from PIL import Image, ImageDraw, ImageFont
-from blink_client import BlinkConnectionError, BlinkService
+from blink_client import BlinkConnectionError, BlinkRateLimitError, BlinkService
 
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 DB_PATH = DATA_DIR / "fermentation.sqlite3"
@@ -96,6 +96,8 @@ def migrate() -> None:
         session_columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
         if "rotation_degrees" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN rotation_degrees INTEGER NOT NULL DEFAULT 0")
+        if "camera_name" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN camera_name TEXT")
         if "growth_box_json" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN growth_box_json TEXT")
         if "growth_surface_y" not in session_columns:
@@ -109,6 +111,7 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (5, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (6, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (7, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (8, ?)", (datetime.now(timezone.utc).isoformat(),))
 
 
 async def session_scheduler():
@@ -118,7 +121,7 @@ async def session_scheduler():
             now = datetime.now(timezone.utc)
             with connect() as db:
                 due = db.execute(
-                    "SELECT id, interval_seconds FROM sessions WHERE status='running' AND deleted_at IS NULL AND (next_capture_at IS NULL OR next_capture_at<=?)",
+                    "SELECT id, interval_seconds,camera_name FROM sessions WHERE status='running' AND deleted_at IS NULL AND (next_capture_at IS NULL OR next_capture_at<=?) ORDER BY COALESCE(next_capture_at,started_at),started_at",
                     (now.isoformat(),),
                 ).fetchall()
             for session in due:
@@ -128,10 +131,22 @@ async def session_scheduler():
                     with connect() as db:
                         db.execute("UPDATE sessions SET next_capture_at=?,last_error=NULL WHERE id=? AND status='running'", (next_capture, session["id"]))
                 except Exception as exc:
-                    next_capture = (datetime.now(timezone.utc) + timedelta(seconds=session["interval_seconds"])).isoformat()
+                    retry_seconds = _capture_retry_seconds(exc, session["interval_seconds"])
+                    next_capture = (datetime.now(timezone.utc) + timedelta(seconds=retry_seconds)).isoformat()
                     with connect() as db:
                         db.execute("UPDATE sessions SET next_capture_at=?,last_error=? WHERE id=? AND status='running'", (next_capture, str(exc), session["id"]))
         await asyncio.sleep(1)
+
+
+def _capture_retry_seconds(error: Exception, interval_seconds: int) -> int:
+    if isinstance(error, BlinkRateLimitError):
+        return error.retry_after
+    if isinstance(error, HTTPException) and error.status_code == 429:
+        try:
+            return max(1, int((error.headers or {}).get("Retry-After", 1)))
+        except ValueError:
+            pass
+    return max(blink_service.MIN_SNAPSHOT_INTERVAL, min(interval_seconds, 300))
 
 
 @app.get("/api/health")
@@ -206,8 +221,19 @@ async def blink_disconnect():
 
 @app.post("/api/blink/capture", status_code=201)
 async def capture_from_blink(session_id: str | None = None):
+    camera_name = None
+    if session_id:
+        with connect() as db:
+            session = db.execute(
+                "SELECT camera_name FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)
+            ).fetchone()
+        if session is None:
+            raise HTTPException(404, "Session not found")
+        camera_name = session["camera_name"]
     try:
-        capture = await blink_service.capture()
+        capture = await blink_service.capture(camera_name=camera_name)
+    except BlinkRateLimitError as exc:
+        raise HTTPException(429, str(exc), headers={"Retry-After": str(exc.retry_after)}) from exc
     except BlinkConnectionError as exc:
         raise HTTPException(503, str(exc)) from exc
     from io import BytesIO
@@ -267,6 +293,7 @@ class SessionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     interval_seconds: int = Field(default=300, ge=60, le=86400)
     rotation_degrees: int = Field(default=0, ge=0, le=270)
+    camera_name: str | None = Field(default=None, max_length=255)
     measure_growth: bool = True
     growth_method: str = "all"
 
@@ -275,6 +302,7 @@ class SessionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     interval_seconds: int | None = Field(default=None, ge=60, le=86400)
     rotation_degrees: int | None = Field(default=None, ge=0, le=270)
+    camera_name: str | None = Field(default=None, max_length=255)
     measure_growth: bool | None = None
     growth_method: str | None = None
 
@@ -327,6 +355,8 @@ def session_summary(row):
             IMAGE_DIR, item["latest_measurement"].get("image_annotated")
         )
     item["measure_growth"] = bool(item["measure_growth"])
+    if item.get("camera_name") is None:
+        item["camera_name"] = blink_service.status().get("selected_camera")
     item["video_available"] = (DATA_DIR / "sessions" / item["id"] / "timelapse.mp4").is_file()
     return item
 
@@ -351,22 +381,30 @@ async def create_session(body: SessionCreate):
         raise HTTPException(422, "Rotation must be 0, 90, 180 or 270 degrees")
     session_id = uuid.uuid4().hex
     now = datetime.now(timezone.utc)
+    blink_status = blink_service.status()
+    available_cameras = blink_status["cameras"]
+    camera_name = body.camera_name or (available_cameras[0]["name"] if available_cameras else None)
     with connect() as db:
         running = db.execute("SELECT id FROM sessions WHERE status='running' AND deleted_at IS NULL LIMIT 1").fetchone()
-        if running:
-            raise HTTPException(409, "Finish or pause the running session before starting another")
-        db.execute(
-            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at) VALUES (?,?, 'running', ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
-            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, int(body.measure_growth), body.growth_method, now.isoformat(), now.isoformat() if blink_service.status()["connected"] else None, now.isoformat()),
+        first_capture_at = (
+            now.isoformat()
+            if running and blink_status["connected"]
+            else (now + timedelta(seconds=body.interval_seconds)).isoformat()
+            if blink_status["connected"]
+            else None
         )
-    if blink_service.status()["connected"]:
+        db.execute(
+            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,camera_name,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at) VALUES (?,?, 'running', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?)",
+            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, camera_name, int(body.measure_growth), body.growth_method, now.isoformat(), first_capture_at, now.isoformat()),
+        )
+    if blink_status["connected"] and not running:
         try:
             await capture_from_blink(session_id)
             next_at = (datetime.now(timezone.utc) + timedelta(seconds=body.interval_seconds)).isoformat()
             with connect() as db:
                 db.execute("UPDATE sessions SET next_capture_at=? WHERE id=?", (next_at, session_id))
         except Exception as exc:
-            next_at = (datetime.now(timezone.utc) + timedelta(seconds=body.interval_seconds)).isoformat()
+            next_at = (datetime.now(timezone.utc) + timedelta(seconds=_capture_retry_seconds(exc, body.interval_seconds))).isoformat()
             with connect() as db:
                 db.execute("UPDATE sessions SET next_capture_at=?,last_error=? WHERE id=?", (next_at, str(exc), session_id))
     with connect() as db:
@@ -396,6 +434,8 @@ def update_session(session_id: str, body: SessionUpdate):
             fields["measure_growth"] = int(fields["measure_growth"])
         if "interval_seconds" in fields and row["status"] == "running":
             fields["next_capture_at"] = (datetime.now(timezone.utc) + timedelta(seconds=fields["interval_seconds"])).isoformat()
+        elif "camera_name" in fields and row["status"] == "running":
+            fields["next_capture_at"] = datetime.now(timezone.utc).isoformat()
         clause = ",".join(f"{key}=?" for key in fields)
         db.execute(f"UPDATE sessions SET {clause} WHERE id=?", (*fields.values(), session_id))
         updated = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
@@ -441,7 +481,14 @@ async def capture_session(session_id: str):
         row = db.execute("SELECT interval_seconds,status FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
         if row is None:
             raise HTTPException(404, "Session not found")
-    measurement = await capture_from_blink(session_id)
+    try:
+        measurement = await capture_from_blink(session_id)
+    except Exception as exc:
+        if row["status"] == "running":
+            next_at = (datetime.now(timezone.utc) + timedelta(seconds=_capture_retry_seconds(exc, row["interval_seconds"]))).isoformat()
+            with connect() as db:
+                db.execute("UPDATE sessions SET next_capture_at=?,last_error=? WHERE id=?", (next_at, str(exc), session_id))
+        raise
     if row["status"] == "running":
         next_at = (datetime.now(timezone.utc) + timedelta(seconds=row["interval_seconds"])).isoformat()
         with connect() as db:

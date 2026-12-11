@@ -37,7 +37,7 @@ The repository configures `.githooks/pre-commit` locally. Every code or document
 - Store the session's image rotation in SQLite and apply it to derivatives, analysis frames, and timelapse inputs while preserving the original image bytes.
 - Keep session capture scheduling, interval edits, soft-delete/restore, growth analysis, and timelapse generation in the web app. Camera access uses `blinkpy` over the pinned `curl_cffi` Safari iOS transport because Blink's OAuth edge rejects standard `aiohttp` TLS fingerprints; do not reintroduce a Home Assistant bridge for web captures. Test both initial OAuth/2FA and persisted-token restore when updating either dependency.
 - Keep photos and database files under `DATA_DIR`; never write durable data into the application source tree.
-- Keep Blink passwords transient, persist only refresh-token data in `/data`, handle the two-factor login flow, serialize camera requests, and preserve manual sessions when Blink is disconnected.
+- Keep Blink passwords transient, persist only refresh-token data in `/data`, handle the two-factor login flow, store camera choice per session, serialize camera requests through the Sync Module lock, and retry scheduled captures after rate limits or temporary camera failures. Preserve manual sessions when Blink is disconnected.
 - Keep the Blink test preview separate from journal measurements; it still requests a real camera snapshot and must respect the one-minute throttle. Show an actionable state when no cameras are returned.
 - Add tests for API behavior, persistence, uploaded image handling, and rendered temperature annotations.
 - Update the architecture/deployment docs and README for new configuration or externally visible behavior.

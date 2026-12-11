@@ -55,6 +55,14 @@ class BlinkConnectionError(Exception):
     """Blink could not authenticate or complete an operation."""
 
 
+class BlinkRateLimitError(BlinkConnectionError):
+    """A camera request must wait until the global snapshot cooldown expires."""
+
+    def __init__(self, retry_after: int):
+        self.retry_after = max(1, retry_after)
+        super().__init__(f"Captura en cua: espera {self.retry_after} segons pel límit de Blink.")
+
+
 class BlinkService:
     MIN_SNAPSHOT_INTERVAL = 60
 
@@ -255,7 +263,7 @@ class BlinkService:
                 self._last_error = "Blink encara no retorna cap càmera. Espera que el Sync Module acabi d’iniciar-se i torna-ho a provar."
             return self.status()
 
-    async def capture(self) -> dict[str, Any]:
+    async def capture(self, camera_name: str | None = None) -> dict[str, Any]:
         async with self._lock:
             if self._blink is None or self._state != "connected":
                 if self.auth_path.is_file():
@@ -272,29 +280,31 @@ class BlinkService:
             last_snap = float(self._settings.get("last_snap", 0))
             wait = self.MIN_SNAPSHOT_INTERVAL - (now - last_snap)
             if wait > 0:
-                raise BlinkConnectionError(
-                    f"Espera {int(wait) + 1} segons abans de demanar una altra foto. Blink recomana no capturar més sovint que cada minut."
-                )
-            camera_name = self._settings.get("camera_name")
-            camera = next((item for name, item in self._camera_items() if name == camera_name), None)
+                raise BlinkRateLimitError(int(wait) + 1)
+            selected_camera = camera_name or self._settings.get("camera_name")
+            camera = next((item for name, item in self._camera_items() if name == selected_camera), None)
             if camera is None:
                 try:
                     await self._blink.refresh(force=True)
                 except Exception as exc:
                     self._last_error = self._safe_message(exc)
                     raise BlinkConnectionError(self._last_error) from exc
-                if self._camera_items():
+                if self._camera_items() and camera_name is None:
                     self._choose_camera()
-                camera_name = self._settings.get("camera_name")
-                camera = next((item for name, item in self._camera_items() if name == camera_name), None)
+                selected_camera = camera_name or self._settings.get("camera_name")
+                camera = next((item for name, item in self._camera_items() if name == selected_camera), None)
             if camera is None:
-                raise BlinkConnectionError("No s’ha trobat cap càmera al compte Blink.")
+                raise BlinkConnectionError(
+                    f"No s’ha trobat la càmera {selected_camera!r} al compte Blink. Torna a buscar càmeres i reintentaré la captura."
+                    if selected_camera
+                    else "No s’ha trobat cap càmera al compte Blink. Torna a buscar càmeres i reintentaré la captura."
+                )
             try:
                 self._settings["last_snap"] = time.time()
                 self._save_settings()
                 await camera.snap_picture()
                 await self._blink.refresh(force=True)
-                camera = next((item for name, item in self._camera_items() if name == camera_name), camera)
+                camera = next((item for name, item in self._camera_items() if name == selected_camera), camera)
                 image_bytes = camera.image_from_cache
             except Exception as exc:
                 self._last_error = self._safe_message(exc)
@@ -323,7 +333,7 @@ class BlinkService:
             }
             return {
                 "image": image_bytes,
-                "filename": f"{camera_name}.jpg",
+                "filename": f"{selected_camera}.jpg",
                 "temperature": temperature,
                 "wifi_signal": wifi,
                 "wifi_ssid": "",
