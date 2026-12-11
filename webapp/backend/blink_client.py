@@ -235,6 +235,26 @@ class BlinkService:
             "error": self._last_error,
         }
 
+    async def refresh_cameras(self) -> dict[str, Any]:
+        """Refresh Blink's device list using the saved session, without logging in again."""
+        async with self._lock:
+            if self._blink is None or self._state != "connected":
+                raise BlinkConnectionError("La sessió Blink no està activa. Connecta el compte una altra vegada.")
+            try:
+                await self._blink.refresh(force=True)
+            except Exception as exc:
+                # A powered-off Sync Module or temporary cloud issue must not discard valid auth.
+                self._last_error = self._safe_message(exc)
+                return self.status()
+            if self._camera_items():
+                self._choose_camera()
+                self._last_error = None
+                self._save_auth()
+            else:
+                # Keep the saved camera name so a later retry can restore the selection.
+                self._last_error = "Blink encara no retorna cap càmera. Espera que el Sync Module acabi d’iniciar-se i torna-ho a provar."
+            return self.status()
+
     async def capture(self) -> dict[str, Any]:
         async with self._lock:
             if self._blink is None or self._state != "connected":
@@ -258,7 +278,13 @@ class BlinkService:
             camera_name = self._settings.get("camera_name")
             camera = next((item for name, item in self._camera_items() if name == camera_name), None)
             if camera is None:
-                self._choose_camera()
+                try:
+                    await self._blink.refresh(force=True)
+                except Exception as exc:
+                    self._last_error = self._safe_message(exc)
+                    raise BlinkConnectionError(self._last_error) from exc
+                if self._camera_items():
+                    self._choose_camera()
                 camera_name = self._settings.get("camera_name")
                 camera = next((item for name, item in self._camera_items() if name == camera_name), None)
             if camera is None:
@@ -278,6 +304,7 @@ class BlinkService:
             self._settings["last_snap"] = time.time()
             self._save_settings()
             self._save_auth()
+            self._last_error = None
             attributes = camera.attributes
             temperature = camera.temperature_c
             if temperature is None:

@@ -167,6 +167,14 @@ def blink_status():
     return blink_service.status()
 
 
+@app.post("/api/blink/refresh")
+async def blink_refresh_cameras():
+    try:
+        return await blink_service.refresh_cameras()
+    except BlinkConnectionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.post("/api/blink/login")
 async def blink_login(body: BlinkLogin):
     try:
