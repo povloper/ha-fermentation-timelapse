@@ -15,6 +15,8 @@ FastAPI (Python) ───── Blink cloud API (blinkpy)
         └── Captures, analysis, video: /data/sessions/ and /data/measurements/
 ```
 
+ChatGPT connects to the same FastAPI process at `/mcp`. MCP tools are generated from the app's OpenAPI schema at startup, so the existing JSON API handlers remain the source of truth for both the browser and the chat integration. The app adds two read APIs for lookup by session code and one JSON adapter for manual measurement uploads. Three image tools return Blink previews, saved measurement photos, and selected session frames as MCP image content; media download routes stay normal HTTP endpoints because they return binary files.
+
 Coolify builds the root Dockerfile. The first stage compiles the React app; the Python stage installs the API dependencies and includes the generated static files. FastAPI serves both the API and frontend on port `8000`. No external image registry or separate CI/CD system is required.
 
 ## Blink connection and credentials
@@ -49,14 +51,28 @@ The session page can generate an MP4 timelapse with a timestamp, elapsed-time, a
 - `PUT /api/blink/camera`, `DELETE /api/blink/connection`: select camera or disconnect.
 - `POST /api/blink/capture`: capture directly from Blink.
 - `GET /api/measurements`: measurements, newest first, with byte sizes for stored original, annotated, and session-frame files when available.
+- `GET /api/measurements/{id}`: return a single measurement by ID.
 - `POST /api/measurements`: multipart manual measurement and optional image.
+- `POST /api/mcp/measurements`: JSON equivalent for MCP, including optional base64 image data; delegates to the same measurement creation handler.
 - `PUT /api/measurements/{id}/rotation`: apply an individual photo orientation (0, 90, 180, or 270 degrees) from its untouched original.
 - `GET /api/sessions`: session list and capture status.
+- `GET /api/sessions/{id-or-code}`: return a session by UUID or its four-character code; list sessions can filter by code, UUID, name, or status.
 - `POST /api/sessions`: start a session with its camera, interval, and image rotation; `PATCH` updates those settings.
 - `POST /api/sessions/{id}/pause`, `/resume`, `/finish`, `/capture`, `/analysis`, `/video`; `PUT /api/sessions/{id}/growth-calibration` saves a normalized measurement box and initial surface line and recalculates the session.
 - `DELETE /api/sessions/{id}` and `DELETE /api/measurements/{id}` soft-delete records; matching `/restore` actions recover them.
 - `GET /api/sessions/{id}/analysis` and `/video`: read the selected analysis or download the MP4.
 - `GET /api/images/{filename}`: stored original or annotated image.
 - `GET /api/analysis-images/{session_id}/{version}/{filename}` and `/api/session-captures/{session_id}/{filename}`: read detector annotations and original session captures.
+- `/mcp`: authenticated MCP endpoint generated from the JSON API operations plus tools returning saved and live photos as MCP image content.
 
 Keep the site behind HTTPS and the configured Coolify access control because the browser can start captures and the server stores a Blink refresh token.
+
+## ChatGPT MCP connection
+
+The app exposes one full-access MCP authorization at `https://fermentation.repou.dev/mcp`. OAuth uses one shared access password and a single `fermentation:full` scope for every generated tool. `offline_access` is used only so ChatGPT can refresh its authorization; it is not a second application permission. OAuth client registrations and hashed access/refresh tokens are stored in the existing SQLite database under `/data`. There are no per-tool roles, per-action scopes, or separate MCP service.
+
+Set `MCP_ACCESS_PASSWORD` in Coolify's application environment variables to a long, unique password. ChatGPT asks for this password once in the Fermenta authorization page. The default public issuer is `https://fermentation.repou.dev`; set `MCP_PUBLIC_URL` only when deploying on a different public HTTPS origin. Do not put either value in the Docker image or repository. Keep the domain reachable over HTTPS. Coolify's HTTP Basic Auth cannot protect `/mcp` or its OAuth endpoints: ChatGPT must be able to reach OAuth discovery and show the app's own authorization page. Keep browser access protection at the proxy only if it can exempt `/mcp`, `/.well-known/*`, `/oauth/*` and the OAuth token/registration endpoints while leaving the app's normal access policy intact.
+
+In ChatGPT on the web, create a custom MCP app with endpoint `https://fermentation.repou.dev/mcp` and OAuth authentication. The server supports OAuth dynamic client registration and rotating refresh tokens. Once authorized, the one scope can read and modify sessions, measurements, images, growth analysis, Blink connection/capture state, and generate timelapses. The OAuth page states that this is full access; the app does not split privileges by tool. ChatGPT may still ask for its own confirmation before a write action. OpenAI currently documents custom MCP connections for Business and Enterprise/Edu workspaces on the web, not its mobile app; see the [current availability notes](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+The API-derived tool list includes JSON endpoints automatically. `get_measurement_photo`, `get_session_frame_photo`, `get_growth_annotation`, and `preview_blink_camera` are MCP-specific image-returning tools because the underlying HTTP endpoints return JPEG bytes. `download_session_video` returns generated MP4 data as an MCP resource when it is small enough to inline, or a download link for larger videos. `POST /api/mcp/measurements` accepts the same manual measurement fields as the UI plus optional base64 image data and delegates to the existing upload/storage handler. The UI's multipart endpoint remains unchanged. When adding a JSON API route, it becomes an MCP tool on the next app start; keep its OpenAPI schema and description clear. Add an adapter only when a route uses a binary or multipart format MCP cannot represent.

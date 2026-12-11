@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import math
 import mimetypes
@@ -62,6 +63,19 @@ def connect() -> sqlite3.Connection:
     db = sqlite3.connect(DB_PATH)
     db.row_factory = sqlite3.Row
     return db
+
+
+def _resolve_session_id(session_ref: str, include_deleted: bool = False) -> str:
+    """Accept either a permanent UUID or the user-facing four-character session code."""
+    normalized_code = session_ref.strip().lstrip("#").upper()
+    with connect() as db:
+        row = db.execute(
+            "SELECT id,deleted_at FROM sessions WHERE id=? OR upper(session_code)=?",
+            (session_ref, normalized_code),
+        ).fetchone()
+    if row is None or (row["deleted_at"] is not None and not include_deleted):
+        raise HTTPException(404, "Session not found")
+    return row["id"]
 
 
 SESSION_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ123456789"
@@ -138,6 +152,11 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (7, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (8, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (9, ?)", (datetime.now(timezone.utc).isoformat(),))
+    import mcp_auth
+
+    mcp_auth.DATA_DIR = DATA_DIR
+    mcp_auth.DB_PATH = DB_PATH
+    mcp_auth.migrate()
 
 
 async def session_scheduler():
@@ -194,7 +213,7 @@ class BlinkCameraSelection(BaseModel):
     name: str = Field(min_length=1, max_length=255)
 
 
-@app.post("/api/blink/preview")
+@app.post("/api/blink/preview", response_class=Response)
 async def blink_preview():
     try:
         capture = await blink_service.capture()
@@ -249,6 +268,7 @@ async def blink_disconnect():
 async def capture_from_blink(session_id: str | None = None):
     camera_name = None
     if session_id:
+        session_id = _resolve_session_id(session_id)
         with connect() as db:
             session = db.execute(
                 "SELECT camera_name FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)
@@ -281,6 +301,12 @@ async def capture_from_blink(session_id: str | None = None):
 
 @app.get("/api/measurements")
 def list_measurements(session_id: str | None = None, include_deleted: bool = False):
+    if session_id:
+        try:
+            session_id = _resolve_session_id(session_id, include_deleted=include_deleted)
+        except HTTPException as exc:
+            if exc.status_code != 404:
+                raise
     with connect() as db:
         query = "SELECT * FROM measurements WHERE 1=1"
         params = []
@@ -304,6 +330,15 @@ def serialize(row):
             DATA_DIR / "sessions" / result["session_id"] / "captures", result["session_frame"]
         )
     return result
+
+
+@app.get("/api/measurements/{measurement_id}")
+def get_measurement(measurement_id: str):
+    with connect() as db:
+        row = db.execute("SELECT * FROM measurements WHERE id=?", (measurement_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Measurement not found")
+    return serialize(row)
 
 
 def _image_size(folder: Path, filename: str | None) -> int | None:
@@ -389,13 +424,38 @@ def session_summary(row):
 
 
 @app.get("/api/sessions")
-def list_sessions(include_deleted: bool = False):
+def list_sessions(include_deleted: bool = False, search: str | None = None, status: str | None = None):
+    if status and status not in {"running", "paused", "finished", "deleted"}:
+        raise HTTPException(422, "Unknown session status")
+    search_value = search.strip().lstrip("#") if search else ""
     with connect() as db:
         query = "SELECT * FROM sessions"
-        if not include_deleted:
-            query += " WHERE deleted_at IS NULL"
-        rows = db.execute(query + " ORDER BY started_at DESC").fetchall()
+        clauses = []
+        params = []
+        if status == "deleted":
+            clauses.append("deleted_at IS NOT NULL")
+        elif not include_deleted:
+            clauses.append("deleted_at IS NULL")
+        if status:
+            clauses.append("status=?")
+            params.append(status)
+        if search_value:
+            clauses.append("(upper(session_code)=? OR id=? OR name LIKE ?)")
+            params.extend([search_value.upper(), search.strip(), f"%{search.strip()}%"])
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        rows = db.execute(query + " ORDER BY started_at DESC", params).fetchall()
     return [session_summary(row) for row in rows]
+
+
+@app.get("/api/sessions/{session_id}")
+def get_session(session_id: str):
+    session_id = _resolve_session_id(session_id, include_deleted=True)
+    with connect() as db:
+        row = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "Session not found")
+    return session_summary(row)
 
 
 @app.post("/api/sessions", status_code=201)
@@ -443,6 +503,7 @@ async def create_session(body: SessionCreate):
 
 @app.patch("/api/sessions/{session_id}")
 def update_session(session_id: str, body: SessionUpdate):
+    session_id = _resolve_session_id(session_id)
     changes = body.model_dump(exclude_unset=True)
     if not changes:
         raise HTTPException(400, "No session fields supplied")
@@ -473,6 +534,7 @@ def update_session(session_id: str, body: SessionUpdate):
 
 @app.post("/api/sessions/{session_id}/pause")
 def pause_session(session_id: str):
+    session_id = _resolve_session_id(session_id)
     with connect() as db:
         changed = db.execute("UPDATE sessions SET status='paused',next_capture_at=NULL WHERE id=? AND status='running' AND deleted_at IS NULL", (session_id,)).rowcount
         if not changed and db.execute("SELECT 1 FROM sessions WHERE id=? AND status='paused' AND deleted_at IS NULL", (session_id,)).fetchone() is None:
@@ -483,6 +545,7 @@ def pause_session(session_id: str):
 
 @app.post("/api/sessions/{session_id}/resume")
 def resume_session(session_id: str):
+    session_id = _resolve_session_id(session_id)
     with connect() as db:
         row = db.execute("SELECT interval_seconds FROM sessions WHERE id=? AND status='paused' AND deleted_at IS NULL", (session_id,)).fetchone()
         if row is None:
@@ -495,6 +558,7 @@ def resume_session(session_id: str):
 
 @app.post("/api/sessions/{session_id}/finish")
 def finish_session(session_id: str):
+    session_id = _resolve_session_id(session_id)
     now = datetime.now(timezone.utc).isoformat()
     with connect() as db:
         changed = db.execute("UPDATE sessions SET status='finished',ended_at=?,next_capture_at=NULL WHERE id=? AND status IN ('running','paused') AND deleted_at IS NULL", (now, session_id)).rowcount
@@ -506,6 +570,7 @@ def finish_session(session_id: str):
 
 @app.post("/api/sessions/{session_id}/capture")
 async def capture_session(session_id: str):
+    session_id = _resolve_session_id(session_id)
     with connect() as db:
         row = db.execute("SELECT interval_seconds,status FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
         if row is None:
@@ -527,6 +592,7 @@ async def capture_session(session_id: str):
 
 @app.delete("/api/sessions/{session_id}")
 def soft_delete_session(session_id: str):
+    session_id = _resolve_session_id(session_id)
     now = datetime.now(timezone.utc).isoformat()
     with connect() as db:
         changed = db.execute("UPDATE sessions SET deleted_at=?,status='deleted',next_capture_at=NULL WHERE id=? AND deleted_at IS NULL", (now, session_id)).rowcount
@@ -542,6 +608,7 @@ def soft_delete_session(session_id: str):
 
 @app.post("/api/sessions/{session_id}/restore")
 def restore_session(session_id: str):
+    session_id = _resolve_session_id(session_id, include_deleted=True)
     with connect() as db:
         changed = db.execute("UPDATE sessions SET deleted_at=NULL,status='paused',last_error=NULL WHERE id=? AND deleted_at IS NOT NULL", (session_id,)).rowcount
         if not changed:
@@ -765,6 +832,7 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
 def get_growth_analysis(session_id: str, version: str | None = None):
     import growth
 
+    session_id = _resolve_session_id(session_id)
     calibration = _session_growth_calibration(session_id)
     versions = growth.list_versions(DATA_DIR, "web", session_id)
     selected = next((item for item in versions if item.get("analysis_version") == version), None)
@@ -784,8 +852,7 @@ def get_growth_analysis(session_id: str, version: str | None = None):
 
 @app.put("/api/sessions/{session_id}/growth-calibration")
 async def set_growth_calibration(session_id: str, body: GrowthCalibrationUpdate):
-    if not re.fullmatch(r"[A-Fa-f0-9]{32}", session_id):
-        raise HTTPException(404, "Session not found")
+    session_id = _resolve_session_id(session_id)
     if set(body.box) != {"x", "y", "width", "height"}:
         raise HTTPException(422, "La caixa ha d'incloure x, y, amplada i alçada normalitzades")
     box = {key: float(body.box[key]) for key in ("x", "y", "width", "height")}
@@ -812,6 +879,7 @@ async def set_growth_calibration(session_id: str, body: GrowthCalibrationUpdate)
 async def process_growth_analysis(session_id: str):
     import growth
 
+    session_id = _resolve_session_id(session_id)
     frames = _session_frames(session_id)
     calibration = _session_growth_calibration(session_id)
     if calibration is None:
@@ -865,6 +933,7 @@ async def process_growth_analysis(session_id: str):
 
 @app.post("/api/sessions/{session_id}/video")
 async def generate_session_video(session_id: str, fps: int = 10):
+    session_id = _resolve_session_id(session_id)
     if not 1 <= fps <= 30:
         raise HTTPException(422, "Els FPS han d’estar entre 1 i 30")
     frames = _session_frames(session_id)
@@ -879,8 +948,9 @@ async def generate_session_video(session_id: str, fps: int = 10):
     return {"status": "complete", "filename": path.name, "frames": len(frames), "fps": fps}
 
 
-@app.get("/api/sessions/{session_id}/video")
+@app.get("/api/sessions/{session_id}/video", response_class=FileResponse)
 def get_session_video(session_id: str):
+    session_id = _resolve_session_id(session_id)
     with connect() as db:
         exists = db.execute("SELECT 1 FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
     if exists is None:
@@ -891,7 +961,7 @@ def get_session_video(session_id: str):
     return FileResponse(path, media_type="video/mp4", filename=f"fermentacio-{session_id[:8]}.mp4")
 
 
-@app.get("/api/analysis-images/{session_id}/{version}/{filename}")
+@app.get("/api/analysis-images/{session_id}/{version}/{filename}", response_class=FileResponse)
 def get_growth_annotation(session_id: str, version: str, filename: str):
     import growth
 
@@ -905,7 +975,7 @@ def get_growth_annotation(session_id: str, version: str, filename: str):
     return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store, max-age=0"})
 
 
-@app.get("/api/session-captures/{session_id}/{filename}")
+@app.get("/api/session-captures/{session_id}/{filename}", response_class=FileResponse)
 def get_session_capture(session_id: str, filename: str):
     if not re.fullmatch(r"[a-fA-F0-9]{32}", session_id) or not re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.jpg", filename):
         raise HTTPException(404, "Session capture not found")
@@ -1075,7 +1145,63 @@ async def create_measurement(
     return serialize(row)
 
 
-@app.get("/api/images/{filename}")
+class MCPMeasurementCreate(BaseModel):
+    """JSON form of the manual measurement form for MCP clients."""
+
+    temperature: float
+    humidity: float | None = None
+    wifi_signal: float | None = None
+    wifi_ssid: str = ""
+    battery: float | None = None
+    pressure: float | None = None
+    measured_at: str = ""
+    notes: str = ""
+    sensors: dict = Field(default_factory=dict)
+    session: str | None = None
+    image_filename: str | None = Field(default=None, max_length=255)
+    image_content_type: str = "image/jpeg"
+    image_base64: str | None = Field(default=None, max_length=21_000_000)
+
+
+@app.post("/api/mcp/measurements", status_code=201)
+async def create_mcp_measurement(body: MCPMeasurementCreate):
+    """Create a measurement through the same persistence path as the multipart UI form."""
+    from io import BytesIO
+    from starlette.datastructures import Headers, UploadFile as StarletteUploadFile
+
+    session_id = None
+    if body.session:
+        session = get_session(body.session)
+        session_id = session["id"]
+    image = None
+    if body.image_base64:
+        try:
+            image_bytes = base64.b64decode(body.image_base64, validate=True)
+        except (ValueError, base64.binascii.Error) as exc:
+            raise HTTPException(422, "image_base64 must contain valid base64 data") from exc
+        if len(image_bytes) > 15 * 1024 * 1024:
+            raise HTTPException(413, "Image exceeds 15 MB")
+        image = StarletteUploadFile(
+            filename=body.image_filename or "manual-upload.jpg",
+            file=BytesIO(image_bytes),
+            headers=Headers({"content-type": body.image_content_type}),
+        )
+    return await create_measurement(
+        body.temperature,
+        body.humidity,
+        body.wifi_signal,
+        body.wifi_ssid,
+        body.battery,
+        body.pressure,
+        body.measured_at,
+        body.notes,
+        json.dumps(body.sensors, ensure_ascii=False),
+        image,
+        session_id,
+    )
+
+
+@app.get("/api/images/{filename}", response_class=FileResponse)
 def get_image(filename: str):
     if "/" in filename or "\\" in filename or filename.startswith("."):
         raise HTTPException(404)
@@ -1098,6 +1224,11 @@ def get_asset(filename: str):
     if not path.is_file():
         raise HTTPException(404)
     return FileResponse(path, media_type=mimetypes.guess_type(path.name)[0] or "application/octet-stream")
+
+
+from mcp_server import mount_mcp  # noqa: E402
+
+mcp_server = mount_mcp(app)
 
 
 @app.get("/{path:path}", response_class=HTMLResponse)

@@ -6,6 +6,8 @@
 - Python 3.12 or newer.
 - FFmpeg for local MP4 timelapse generation (the production Docker image installs it).
 - The pinned `blinkpy` package is installed with the backend requirements.
+- The backend requirements include FastAPI-MCP and the MCP Python SDK for the remote chat endpoint.
+- Keep the FastAPI and Starlette pins compatible; Starlette 1.0.1 or later contains the upstream Host-header parsing fix required for public OAuth/MCP routes.
 - For a container build, Docker or a Coolify builder.
 
 Install dependencies and run the local checks from the repository root:
@@ -34,6 +36,10 @@ The repository configures `.githooks/pre-commit` locally. Every code or document
 - Add frontend components and behavior under `webapp/frontend/src/` and update TypeScript checks/tests as needed.
 - Add API behavior and persistence under `webapp/backend/`. Validate uploads and inputs at the API boundary.
 - Add or update idempotent SQLite migrations before changing persisted structures. Preserve previous records.
+- Keep FastAPI as the single source of truth for browser and MCP actions. MCP tools are generated from the OpenAPI JSON routes at application startup; do not maintain a second copy of CRUD or lifecycle behavior. Add route descriptions and typed request/response schemas so the generated tools are usable by a model.
+- The MCP adapter in `webapp/backend/mcp_server.py` excludes only binary response routes from automatic JSON mapping. If a browser action uses multipart or binary content, add the smallest adapter that calls the existing handler and exposes its result in MCP. Keep image-returning tools as MCP `ImageContent` so a model can actually inspect a photo.
+- The single-user OAuth implementation lives in `webapp/backend/mcp_auth.py`. Keep one full application scope, use OAuth dynamic client registration and refresh-token rotation, store only hashes of access/refresh tokens under `/data`, and add new auth schema through the idempotent startup migration. Never add per-tool roles or scopes. Do not log the MCP access password, OAuth codes, or tokens.
+- The MCP password is `MCP_ACCESS_PASSWORD`, supplied at runtime by Coolify. `MCP_PUBLIC_URL` is optional and defaults to the production origin. OAuth discovery, registration, consent, token, and `/mcp` paths must remain reachable through HTTPS without a proxy Basic Auth challenge.
 - Give each fermentation session a unique, permanent four-character `session_code`. Use only the configured ambiguity-safe alphabet (exclude I, O and 0), backfill existing sessions in a startup migration, and keep soft-deleted codes reserved with a unique database index.
 - Store the session's image rotation in SQLite and apply it to derivatives, analysis frames, and timelapse inputs while preserving the original image bytes.
 - Keep session capture scheduling, interval edits, soft-delete/restore, growth analysis, and timelapse generation in the web app. Camera access uses `blinkpy` over the pinned `curl_cffi` Safari iOS transport because Blink's OAuth edge rejects standard `aiohttp` TLS fingerprints; do not reintroduce a Home Assistant bridge for web captures. Test both initial OAuth/2FA and persisted-token restore when updating either dependency.
