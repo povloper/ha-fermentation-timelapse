@@ -85,7 +85,19 @@ def _new_session_code(db: sqlite3.Connection) -> str:
     """Return an unused four-character code, including soft-deleted sessions."""
     while True:
         code = "".join(secrets.choice(SESSION_CODE_ALPHABET) for _ in range(4))
-        if db.execute("SELECT 1 FROM sessions WHERE session_code=?", (code,)).fetchone() is None:
+        used_by_session = db.execute("SELECT 1 FROM sessions WHERE session_code=?", (code,)).fetchone()
+        used_by_elaboration = db.execute("SELECT 1 FROM elaborations WHERE elaboration_code=?", (code,)).fetchone()
+        if used_by_session is None and used_by_elaboration is None:
+            return code
+
+
+def _new_elaboration_code(db: sqlite3.Connection) -> str:
+    """Return an unused, readable four-character elaboration code."""
+    while True:
+        code = "".join(secrets.choice(SESSION_CODE_ALPHABET) for _ in range(4))
+        used_by_elaboration = db.execute("SELECT 1 FROM elaborations WHERE elaboration_code=?", (code,)).fetchone()
+        used_by_session = db.execute("SELECT 1 FROM sessions WHERE session_code=?", (code,)).fetchone()
+        if used_by_elaboration is None and used_by_session is None:
             return code
 
 
@@ -118,6 +130,19 @@ def migrate() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_measurements_session ON measurements(session_id, measured_at)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status, next_capture_at)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_measurements_time ON measurements(measured_at DESC)")
+        db.execute("""CREATE TABLE IF NOT EXISTS elaborations (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL, elaboration_code TEXT
+        )""")
+        elaboration_columns = {row[1] for row in db.execute("PRAGMA table_info(elaborations)")}
+        if "elaboration_code" not in elaboration_columns:
+            db.execute("ALTER TABLE elaborations ADD COLUMN elaboration_code TEXT")
+        db.execute("""CREATE TABLE IF NOT EXISTS elaboration_sessions (
+            elaboration_id TEXT NOT NULL REFERENCES elaborations(id) ON DELETE CASCADE,
+            session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+            added_at TEXT NOT NULL,
+            PRIMARY KEY (elaboration_id, session_id)
+        )""")
+        db.execute("CREATE INDEX IF NOT EXISTS idx_elaboration_sessions_session ON elaboration_sessions(session_id)")
         session_columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
         if "rotation_degrees" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN rotation_degrees INTEGER NOT NULL DEFAULT 0")
@@ -132,6 +157,18 @@ def migrate() -> None:
         for row in db.execute("SELECT id FROM sessions WHERE session_code IS NULL OR session_code=''").fetchall():
             db.execute("UPDATE sessions SET session_code=? WHERE id=?", (_new_session_code(db), row["id"]))
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_code ON sessions(session_code)")
+        for row in db.execute("SELECT id FROM elaborations WHERE elaboration_code IS NULL OR elaboration_code='' ").fetchall():
+            db.execute("UPDATE elaborations SET elaboration_code=? WHERE id=?", (_new_elaboration_code(db), row["id"]))
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_elaborations_code ON elaborations(elaboration_code)")
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS elaborations_code_required
+            BEFORE INSERT ON elaborations
+            WHEN NEW.elaboration_code IS NULL OR length(NEW.elaboration_code) != 4
+                 OR NEW.elaboration_code GLOB '*[^{SESSION_CODE_ALPHABET}]*'
+            BEGIN SELECT RAISE(ABORT, 'Invalid elaboration code'); END""")
+        db.execute("""CREATE TRIGGER IF NOT EXISTS elaborations_code_immutable
+            BEFORE UPDATE OF elaboration_code ON elaborations
+            WHEN NEW.elaboration_code != OLD.elaboration_code
+            BEGIN SELECT RAISE(ABORT, 'Elaboration code cannot be changed'); END""")
         db.execute(f"""CREATE TRIGGER IF NOT EXISTS sessions_code_required
             BEFORE INSERT ON sessions
             WHEN NEW.session_code IS NULL OR length(NEW.session_code) != 4
@@ -152,6 +189,8 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (7, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (8, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (9, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (10, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (11, ?)", (datetime.now(timezone.utc).isoformat(),))
     import mcp_auth
 
     mcp_auth.DATA_DIR = DATA_DIR
@@ -369,6 +408,48 @@ class SessionUpdate(BaseModel):
     growth_method: str | None = None
 
 
+class ElaborationCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    session_ids: list[str] = Field(default_factory=list, max_length=200)
+
+
+class ElaborationUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    session_ids: list[str] | None = Field(default=None, max_length=200)
+
+
+def elaboration_summary(row: sqlite3.Row, db: sqlite3.Connection) -> dict:
+    sessions = db.execute(
+        "SELECT sessions.* FROM sessions JOIN elaboration_sessions ON elaboration_sessions.session_id=sessions.id "
+        "WHERE elaboration_sessions.elaboration_id=? AND sessions.deleted_at IS NULL ORDER BY sessions.started_at DESC",
+        (row["id"],),
+    ).fetchall()
+    return {
+        "id": row["id"],
+        "elaboration_code": row["elaboration_code"],
+        "name": row["name"],
+        "created_at": row["created_at"],
+        "sessions": [session_summary(session) for session in sessions],
+    }
+
+
+def _replace_elaboration_sessions(db: sqlite3.Connection, elaboration_id: str, session_ids: list[str]) -> None:
+    ids = list(dict.fromkeys(session_ids))
+    if ids:
+        placeholders = ",".join("?" for _ in ids)
+        found = db.execute(
+            f"SELECT id FROM sessions WHERE deleted_at IS NULL AND id IN ({placeholders})", ids
+        ).fetchall()
+        if len(found) != len(ids):
+            raise HTTPException(422, "Una o més sessions no existeixen o són a la paperera")
+    db.execute("DELETE FROM elaboration_sessions WHERE elaboration_id=?", (elaboration_id,))
+    added_at = datetime.now(timezone.utc).isoformat()
+    db.executemany(
+        "INSERT INTO elaboration_sessions (elaboration_id,session_id,added_at) VALUES (?,?,?)",
+        [(elaboration_id, session_id, added_at) for session_id in ids],
+    )
+
+
 class GrowthCalibrationUpdate(BaseModel):
     box: dict[str, float]
     surface_y: float
@@ -425,6 +506,68 @@ def session_summary(row):
         item["camera_name"] = blink_service.status().get("selected_camera")
     item["video_available"] = (DATA_DIR / "sessions" / item["id"] / "timelapse.mp4").is_file()
     return item
+
+
+@app.get("/api/elaborations", summary="Llista les elaboracions i les sessions agrupades")
+def list_elaborations():
+    with connect() as db:
+        rows = db.execute("SELECT * FROM elaborations ORDER BY created_at DESC").fetchall()
+        return [elaboration_summary(row, db) for row in rows]
+
+
+@app.post("/api/elaborations", status_code=201, summary="Crea una elaboració i hi agrupa sessions")
+def create_elaboration(body: ElaborationCreate):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "El nom de l’elaboració no pot estar buit")
+    elaboration_id = uuid.uuid4().hex
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        code = _new_elaboration_code(db)
+        now = datetime.now(timezone.utc).isoformat()
+        db.execute(
+            "INSERT INTO elaborations (id,name,created_at,elaboration_code) VALUES (?,?,?,?)",
+            (elaboration_id, name, now, code),
+        )
+        _replace_elaboration_sessions(db, elaboration_id, body.session_ids)
+        row = db.execute("SELECT * FROM elaborations WHERE id=?", (elaboration_id,)).fetchone()
+        return elaboration_summary(row, db)
+
+
+@app.get("/api/elaborations/{elaboration_ref}", summary="Obre una elaboració pel seu identificador o codi")
+def get_elaboration(elaboration_ref: str):
+    with connect() as db:
+        row = db.execute(
+            "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
+            (elaboration_ref, elaboration_ref.strip().lstrip("#").upper()),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "No s’ha trobat l’elaboració")
+        return elaboration_summary(row, db)
+
+
+@app.patch("/api/elaborations/{elaboration_ref}", summary="Canvia el nom o les sessions d’una elaboració")
+def update_elaboration(elaboration_ref: str, body: ElaborationUpdate):
+    changes = body.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(400, "No s’han indicat canvis")
+    if "name" in changes:
+        changes["name"] = changes["name"].strip()
+        if not changes["name"]:
+            raise HTTPException(422, "El nom de l’elaboració no pot estar buit")
+    with connect() as db:
+        row = db.execute(
+            "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
+            (elaboration_ref, elaboration_ref.strip().lstrip("#").upper()),
+        ).fetchone()
+        if row is None:
+            raise HTTPException(404, "No s’ha trobat l’elaboració")
+        if "name" in changes:
+            db.execute("UPDATE elaborations SET name=? WHERE id=?", (changes["name"], row["id"]))
+        if "session_ids" in changes:
+            _replace_elaboration_sessions(db, row["id"], changes["session_ids"] or [])
+        updated = db.execute("SELECT * FROM elaborations WHERE id=?", (row["id"],)).fetchone()
+        return elaboration_summary(updated, db)
 
 
 @app.get("/api/sessions")
