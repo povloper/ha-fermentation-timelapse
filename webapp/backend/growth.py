@@ -14,10 +14,10 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from storage import write_metadata
 
-ANALYSIS_VERSION = "2.3.0"
+ANALYSIS_VERSION = "2.4.0"
 METHODS = ("brightness_threshold", "brightness_edge", "bright_pixels")
 METHOD_PARAMETERS = {
-    "brightness_threshold": {"gray_threshold": 150, "smoothing_rows": 7, "transition_window_rows": 3},
+    "brightness_threshold": {"gray_threshold": "adaptive profile midpoint", "smoothing_rows": 7, "transition_window_rows": 3},
     "brightness_edge": {"smoothing_rows": 5, "gradient": "maximum absolute row-to-row brightness step"},
     "bright_pixels": {
         "gray_threshold": 155,
@@ -186,12 +186,20 @@ def _detect_surface(gray: bytes, width: int, height: int, box: dict, method: str
     top, bottom = box["search_top"], box["search_base"]
     if method == "brightness_threshold":
         profile = _smooth(means, 7)
-        transition = _threshold_transition(profile, top, bottom, 150, expected_y)
+        # Use the actual tonal range in this frame instead of a fixed gray
+        # level. Night captures can put the whole dough surface below 150.
+        values = sorted(profile[top:bottom])
+        if not values:
+            return None, 0.0, "No rows in the surface search interval"
+        low = values[int((len(values) - 1) * 0.10)]
+        high = values[int((len(values) - 1) * 0.90)]
+        threshold = (low + high) / 2
+        transition = _threshold_transition(profile, top, bottom, threshold, expected_y)
         if transition is None:
-            return None, 0.0, "No sustained row transition across gray level 150"
+            return None, 0.0, f"No sustained transition across adaptive gray level {threshold:.1f}"
         change, y, signed_change = transition
         direction = "rises" if signed_change > 0 else "falls"
-        return y, min(1.0, change / 40), f"Smoothed row brightness {direction} across 150; change {signed_change:.1f}"
+        return y, min(1.0, change / 40), f"Smoothed row brightness {direction} across adaptive gray level {threshold:.1f}; change {signed_change:.1f}"
     if method == "brightness_edge":
         profile = _smooth(means, 5)
         edge_top, edge_bottom = top, bottom
