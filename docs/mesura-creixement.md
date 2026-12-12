@@ -1,6 +1,6 @@
 # Mesura experimental del creixement visible
 
-El creixement es pot analitzar en qualsevol sessió. Els tres detectors clàssics (`brightness_threshold`, `brightness_edge` i `bright_pixels`) comparen l'altura visible de la massa amb la línia inicial que marques. El factor `x1.00` representa el nivell de referència; els valors superiors indiquen una pujada i els inferiors a `x1.00`, una baixada. El gràfic únic mostra cada detector amb un color propi.
+El creixement es pot analitzar en qualsevol sessió. Els tres detectors clàssics (`brightness_threshold`, `brightness_edge` i `bright_pixels`) comparen l'altura visible de la massa amb la línia inicial que marques. El factor `x1.00` representa el nivell de referència; els valors superiors indiquen una pujada i els inferiors a `x1.00`, una baixada. El detector Llindar de llum conserva transicions sostingudes de contrast més suau que abans descartava per confiança baixa; la seva corba pot continuar on abans quedava interrompuda. El gràfic únic mostra cada detector amb un color propi.
 
 ## Configura la primera foto
 

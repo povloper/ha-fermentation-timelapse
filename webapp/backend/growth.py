@@ -14,7 +14,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from storage import write_metadata
 
-ANALYSIS_VERSION = "2.2.0"
+ANALYSIS_VERSION = "2.3.0"
 METHODS = ("brightness_threshold", "brightness_edge", "bright_pixels")
 METHOD_PARAMETERS = {
     "brightness_threshold": {"gray_threshold": 150, "smoothing_rows": 7, "transition_window_rows": 3},
@@ -547,9 +547,10 @@ def process_frame(
                 is_reference_frame = calibration and frame.get("id") == calibration.get("reference_frame_id")
                 if is_reference_frame:
                     surface, confidence, reason = baseline_y, 1.0, "User-marked initial surface"
+                minimum_confidence = 0.12 if method == "brightness_threshold" else 0.20
                 reliable = (
                     surface is not None
-                    and confidence >= 0.20
+                    and confidence >= minimum_confidence
                     and not moved
                     and motion_verified
                     and bool(box.get("confidence", 0) >= 0.08)
@@ -585,7 +586,7 @@ def process_frame(
                     reason = f"Camera movement detected ({dx},{dy}); surface is not counted as growth"
                 elif not motion_verified:
                     reason = motion_note or "Camera movement could not be verified against fixed background points"
-                elif confidence < 0.20 and surface is not None:
+                elif confidence < minimum_confidence and surface is not None:
                     reason = f"Low detector confidence ({confidence:.2f}): {reason}"
                 annotation_name = f"{int(frame.get('id', 0)):06d}_{method}.jpg"
                 annotation_path = output / "annotated" / method / annotation_name
