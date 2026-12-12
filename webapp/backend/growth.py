@@ -14,7 +14,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageStat
 
 from storage import write_metadata
 
-ANALYSIS_VERSION = "2.1.0"
+ANALYSIS_VERSION = "2.2.0"
 METHODS = ("brightness_threshold", "brightness_edge", "bright_pixels")
 METHOD_PARAMETERS = {
     "brightness_threshold": {"gray_threshold": 150, "smoothing_rows": 7, "transition_window_rows": 3},
@@ -111,24 +111,54 @@ def _detect_container(gray: bytes, width: int, height: int) -> dict:
 
 
 def _calibrated_geometry(calibration: dict, width: int, height: int) -> dict:
-    """Scale a normalized user-drawn box to each frame's own dimensions."""
+    """Scale a normalized, possibly rotated user-drawn box to each frame."""
     selected = calibration["box"]
-    left = max(0, min(width - 2, round(float(selected["x"]) * width)))
-    right = max(left + 2, min(width, round((float(selected["x"]) + float(selected["width"])) * width)))
-    top = max(0, min(height - 2, round(float(selected["y"]) * height)))
-    bottom = max(top + 2, min(height, round((float(selected["y"]) + float(selected["height"])) * height)))
+    box_width = max(2, round(float(selected["width"]) * width))
+    box_height = max(2, round(float(selected["height"]) * height))
+    center_x = (float(selected["x"]) + float(selected["width"]) / 2) * width
+    center_y = (float(selected["y"]) + float(selected["height"]) / 2) * height
+    angle = math.radians(float(selected.get("angle", 0)))
+    cosine, sine = math.cos(angle), math.sin(angle)
+    corners = []
+    for local_x, local_y in ((0, 0), (box_width, 0), (box_width, box_height), (0, box_height)):
+        dx, dy = local_x - box_width / 2, local_y - box_height / 2
+        corners.append((center_x + dx * cosine - dy * sine, center_y + dx * sine + dy * cosine))
+    left = max(0, min(width - 2, math.floor(min(point[0] for point in corners))))
+    right = max(left + 2, min(width, math.ceil(max(point[0] for point in corners))))
+    top = max(0, min(height - 2, math.floor(min(point[1] for point in corners))))
+    bottom = max(top + 2, min(height, math.ceil(max(point[1] for point in corners))))
     return {
         "left": left,
         "right": right,
-        "top": top,
-        "base": bottom,
-        "roi_left": left,
-        "roi_right": right,
-        "search_top": top,
-        "search_base": bottom,
+        "top": 0,
+        "base": box_height,
+        "roi_left": 0,
+        "roi_right": box_width,
+        "search_top": 0,
+        "search_base": box_height,
         "confidence": 1.0,
         "manual": True,
+        "center_x": center_x,
+        "center_y": center_y,
+        "box_width": box_width,
+        "box_height": box_height,
+        "cosine": cosine,
+        "sine": sine,
+        "corners": corners,
     }
+
+
+def _rectify_gray(gray: bytes, width: int, height: int, box: dict) -> bytes:
+    """Sample the angled calibration into a level rectangular image for row detectors."""
+    affine = (
+        box["cosine"], -box["sine"], box["center_x"] - box["box_width"] / 2 * box["cosine"] + box["box_height"] / 2 * box["sine"],
+        box["sine"], box["cosine"], box["center_y"] - box["box_width"] / 2 * box["sine"] - box["box_height"] / 2 * box["cosine"],
+    )
+    source = Image.frombytes("L", (width, height), gray)
+    return source.transform(
+        (box["box_width"], box["box_height"]), Image.Transform.AFFINE, affine,
+        resample=Image.Resampling.BILINEAR, fillcolor=0,
+    ).tobytes()
 
 
 def _threshold_transition(profile: list[float], start: int, end: int, threshold: float, expected_y: float | None = None):
@@ -268,7 +298,7 @@ def _load_small_rgb(path: Path, rotation: int):
 
 def _annotate(rgb: Image.Image, gray: bytes, box: dict | None, method: str, measurement: dict, filename: Path):
     image = rgb.copy().convert("RGBA")
-    if box and method == "bright_pixels":
+    if box and method == "bright_pixels" and not box.get("manual"):
         overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
         pixels = overlay.load()
         width, _height = image.size
@@ -281,16 +311,30 @@ def _annotate(rgb: Image.Image, gray: bytes, box: dict | None, method: str, meas
         image = Image.alpha_composite(image, overlay)
     draw = ImageDraw.Draw(image)
     if box:
-        draw.rectangle((box["left"], box["top"], box["right"], box["base"]), outline=(30, 205, 220, 255), width=2)
-        draw.line((box["left"], box["top"], box["right"], box["top"]), fill=(30, 205, 220, 255), width=2)
-        draw.line((box["left"], box["base"], box["right"], box["base"]), fill=(30, 205, 220, 255), width=2)
+        if box.get("manual"):
+            draw.polygon(box["corners"], outline=(30, 205, 220, 255), width=2)
+            def project(local_x, local_y):
+                dx, dy = local_x - box["box_width"] / 2, local_y - box["box_height"] / 2
+                return (box["center_x"] + dx * box["cosine"] - dy * box["sine"], box["center_y"] + dx * box["sine"] + dy * box["cosine"])
+            draw.line((*project(0, 0), *project(box["box_width"], 0)), fill=(30, 205, 220, 255), width=2)
+            draw.line((*project(0, box["box_height"]), *project(box["box_width"], box["box_height"])), fill=(30, 205, 220, 255), width=2)
+        else:
+            draw.rectangle((box["left"], box["top"], box["right"], box["base"]), outline=(30, 205, 220, 255), width=2)
+            draw.line((box["left"], box["top"], box["right"], box["top"]), fill=(30, 205, 220, 255), width=2)
+            draw.line((box["left"], box["base"], box["right"], box["base"]), fill=(30, 205, 220, 255), width=2)
         ref_y = measurement.get("reference_surface_y")
         if ref_y is not None:
-            for x in range(box["roi_left"], box["roi_right"], 10):
-                draw.line((x, ref_y, min(x + 5, box["roi_right"]), ref_y), fill=(60, 120, 255, 255), width=2)
+            if box.get("manual"):
+                draw.line((*project(0, ref_y), *project(box["box_width"], ref_y)), fill=(60, 120, 255, 255), width=2)
+            else:
+                for x in range(box["roi_left"], box["roi_right"], 10):
+                    draw.line((x, ref_y, min(x + 5, box["roi_right"]), ref_y), fill=(60, 120, 255, 255), width=2)
         surface = measurement.get("surface_y")
         if surface is not None:
-            draw.line((box["roi_left"], surface, box["roi_right"], surface), fill=(255, 45, 45, 255), width=3)
+            if box.get("manual"):
+                draw.line((*project(0, surface), *project(box["box_width"], surface)), fill=(255, 45, 45, 255), width=3)
+            else:
+                draw.line((box["roi_left"], surface, box["roi_right"], surface), fill=(255, 45, 45, 255), width=3)
     status = "NO FIABLE" if not measurement.get("reliable") else f"{measurement.get('factor', 0):.2f}x"
     draw.text((6, 6), f"{method} · {status}", fill="white", stroke_width=2, stroke_fill="black")
     if method == "bright_pixels":
@@ -440,6 +484,7 @@ def process_frame(
     motion_note = None
     try:
         rgb, gray, width, height = _load_small_rgb(source, rotation)
+        detector_gray, detector_width, detector_height = gray, width, height
         if duplicate:
             for method in METHODS:
                 row["methods"][method] = {
@@ -455,6 +500,8 @@ def process_frame(
             previous = next((item for item in reversed(result["frames"]) if not item.get("duplicate_of")), None)
             if calibration:
                 box = _calibrated_geometry(calibration, width, height)
+                detector_width, detector_height = box["box_width"], box["box_height"]
+                detector_gray = _rectify_gray(gray, width, height, box)
             elif box is None:
                 box = _detect_container(gray, width, height)
             elif previous:
@@ -478,7 +525,7 @@ def process_frame(
             for method in METHODS:
                 expected_surface_y = None
                 if calibration:
-                    baseline_y = round(float(calibration["surface_y"]) * height)
+                    baseline_y = round(float(calibration["surface_y"]) * detector_height)
                     expected_surface_y = baseline_y
                     for prior_frame in reversed(result["frames"]):
                         prior_method = (prior_frame.get("methods") or {}).get(method) or {}
@@ -493,10 +540,10 @@ def process_frame(
                             expected_surface_y = round(box["top"] + relative_surface * (box["base"] - box["top"]))
                             break
                 surface, confidence, reason = _detect_surface(
-                    gray, width, height, box, method, expected_surface_y
+                    detector_gray, detector_width, detector_height, box, method, expected_surface_y
                 )
                 reference = result["reference_frames"].get(method)
-                baseline_y = round(float(calibration["surface_y"]) * height) if calibration else None
+                baseline_y = round(float(calibration["surface_y"]) * detector_height) if calibration else None
                 is_reference_frame = calibration and frame.get("id") == calibration.get("reference_frame_id")
                 if is_reference_frame:
                     surface, confidence, reason = baseline_y, 1.0, "User-marked initial surface"

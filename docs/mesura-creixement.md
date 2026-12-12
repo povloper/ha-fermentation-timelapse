@@ -4,9 +4,9 @@ El creixement es pot analitzar en qualsevol sessió. Els tres detectors clàssic
 
 ## Configura la primera foto
 
-Quan la sessió tingui una foto, obre **Creixement** o prem **Defineix caixa i línia** a la sessió. Sobre la primera foto, arrossega amb el dit o el ratolí per marcar la zona que conté la massa. Després toca o fes clic a la seva superfície actual per fixar la línia inicial i desa la configuració. Es recalcularan totes les fotos de la sessió.
+Quan la sessió tingui una foto, obre **Creixement** o prem **Defineix caixa i línia** a la sessió. Sobre la primera foto, arrossega amb el dit o el ratolí per marcar la zona que conté la massa. Si el recipient queda tort per l’ull de peix, ajusta el control **Gira la caixa** en passos d’un grau (fins a ±20°). Després toca o fes clic a la superfície actual per fixar la línia inicial i desa la configuració. Es recalcularan totes les fotos de la sessió.
 
-La caixa i la línia es guarden com a coordenades normalitzades respecte de la foto, no com a píxels. Així es poden aplicar a imatges horitzontals, verticals o amb resolucions diferents. Si canvies l'enquadrament, la càmera o la posició del recipient, torna a dibuixar la caixa i la línia: l'aplicació torna a processar l'històric actiu amb la nova referència. Les fotos noves també s'analitzen amb aquesta configuració.
+La caixa i la línia es guarden com a coordenades normalitzades respecte de la foto, no com a píxels. Així es poden aplicar a imatges horitzontals, verticals o amb resolucions diferents. El backend redreça la regió inclinada per mesurar-la i dibuixa la caixa i les línies inclinades sobre cada fotografia. Si canvies l'enquadrament, la càmera o la posició del recipient, torna a dibuixar la caixa i la línia: l'aplicació torna a processar l'històric actiu amb la nova referència. Les fotos noves també s'analitzen amb aquesta configuració.
 
 El navegador de creixement permet passar els fotogrames amb un slider i veure la foto original o una de les tres anotacions Python. Les fotos eliminades continuen identificades com a eliminades i no entren en els recomptes ni en les corbes actives.
 

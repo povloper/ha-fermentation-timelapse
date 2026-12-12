@@ -389,7 +389,11 @@ def _session_growth_calibration(session_id: str):
     box = json.loads(row["growth_box_json"]) if row["growth_box_json"] else None
     if box is None or row["growth_surface_y"] is None:
         return None
-    return {"box": box, "surface_y": float(row["growth_surface_y"])}
+    surface_y = float(row["growth_surface_y"])
+    if "angle" not in box:
+        surface_y = (surface_y - float(box["y"])) / max(float(box["height"]), 1e-9)
+        box["angle"] = 0.0
+    return {"box": box, "surface_y": surface_y}
 
 
 def session_summary(row):
@@ -853,26 +857,29 @@ def get_growth_analysis(session_id: str, version: str | None = None):
 @app.put("/api/sessions/{session_id}/growth-calibration")
 async def set_growth_calibration(session_id: str, body: GrowthCalibrationUpdate):
     session_id = _resolve_session_id(session_id)
-    if set(body.box) != {"x", "y", "width", "height"}:
+    if not {"x", "y", "width", "height"}.issubset(body.box) or set(body.box) - {"x", "y", "width", "height", "angle"}:
         raise HTTPException(422, "La caixa ha d'incloure x, y, amplada i alçada normalitzades")
     box = {key: float(body.box[key]) for key in ("x", "y", "width", "height")}
-    if any(not math.isfinite(value) for value in [*box.values(), body.surface_y]):
+    legacy_surface = "angle" not in body.box
+    box["angle"] = float(body.box.get("angle", 0))
+    surface_y = (float(body.surface_y) - box["y"]) / box["height"] if legacy_surface and box["height"] else float(body.surface_y)
+    if any(not math.isfinite(value) for value in [*box.values(), surface_y]):
         raise HTTPException(422, "La caixa i la línia han de ser coordenades finites")
     if (
         box["x"] < 0 or box["y"] < 0 or box["width"] <= 0 or box["height"] <= 0
         or box["x"] + box["width"] > 1 or box["y"] + box["height"] > 1
-        or not box["y"] < body.surface_y < box["y"] + box["height"]
+        or abs(box["angle"]) > 20 or not 0 < surface_y < 1
     ):
         raise HTTPException(422, "La línia de creixement ha d'estar dins de la caixa")
     with connect() as db:
         changed = db.execute(
             "UPDATE sessions SET growth_box_json=?,growth_surface_y=?,measure_growth=1 WHERE id=? AND deleted_at IS NULL",
-            (json.dumps(box), float(body.surface_y), session_id),
+            (json.dumps(box), surface_y, session_id),
         ).rowcount
     if not changed:
         raise HTTPException(404, "Session not found")
     result = await process_growth_analysis(session_id)
-    return {"calibration": {"box": box, "surface_y": float(body.surface_y)}, **result}
+    return {"calibration": {"box": box, "surface_y": surface_y}, **result}
 
 
 @app.post("/api/sessions/{session_id}/analysis")
