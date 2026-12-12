@@ -23,7 +23,7 @@ from mcp.server.auth.provider import (
     RefreshToken,
     TokenError,
 )
-from mcp.server.auth.routes import create_auth_routes, create_protected_resource_routes
+from mcp.server.auth.routes import MetadataHandler, create_auth_routes, create_protected_resource_routes, build_metadata, cors_middleware
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 from pydantic import AnyHttpUrl
@@ -336,17 +336,39 @@ async def consent_submit(request: Request) -> Response:
 
 def auth_routes() -> list[Route]:
     issuer = AnyHttpUrl(public_url())
-    return [
-        *create_auth_routes(
-            provider,
-            issuer_url=issuer,
-            client_registration_options=ClientRegistrationOptions(
-                enabled=True,
-                valid_scopes=[FULL_ACCESS_SCOPE, REFRESH_SCOPE],
-                default_scopes=[FULL_ACCESS_SCOPE, REFRESH_SCOPE],
-            ),
-            revocation_options=RevocationOptions(enabled=True),
+    metadata = build_metadata(
+        issuer,
+        service_documentation_url=None,
+        client_registration_options=ClientRegistrationOptions(
+            enabled=True,
+            valid_scopes=[FULL_ACCESS_SCOPE, REFRESH_SCOPE],
+            default_scopes=[FULL_ACCESS_SCOPE, REFRESH_SCOPE],
         ),
+        revocation_options=RevocationOptions(enabled=True),
+    )
+    # This server only registers public clients (no client secret). The MCP SDK
+    # metadata defaults to confidential client methods, so advertise the method
+    # that register_client and the token endpoint actually support.
+    metadata.token_endpoint_auth_methods_supported = ["none"]
+    metadata.revocation_endpoint_auth_methods_supported = ["none"]
+    routes = create_auth_routes(
+        provider,
+        issuer_url=issuer,
+        client_registration_options=ClientRegistrationOptions(
+            enabled=True,
+            valid_scopes=[FULL_ACCESS_SCOPE, REFRESH_SCOPE],
+            default_scopes=[FULL_ACCESS_SCOPE, REFRESH_SCOPE],
+        ),
+        revocation_options=RevocationOptions(enabled=True),
+    )
+    routes = [route for route in routes if route.path != "/.well-known/oauth-authorization-server"]
+    routes.insert(0, Route(
+        "/.well-known/oauth-authorization-server",
+        endpoint=cors_middleware(MetadataHandler(metadata).handle, ["GET", "OPTIONS"]),
+        methods=["GET", "OPTIONS"],
+    ))
+    return [
+        *routes,
         *create_protected_resource_routes(
             resource_url=AnyHttpUrl(f"{public_url()}/mcp"),
             authorization_servers=[issuer],
