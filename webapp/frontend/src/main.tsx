@@ -344,7 +344,9 @@ function GrowthCalibrationModal({session,firstPhoto,busy,onClose,onSave}:{sessio
  const pointerMove=(event:React.PointerEvent<HTMLDivElement>)=>{
   if(mode!=='box'||!dragStart)return;
   const next=point(event);if(!next)return;
-  setBox({x:Math.min(dragStart.x,next.x),y:Math.min(dragStart.y,next.y),width:Math.abs(next.x-dragStart.x),height:Math.abs(next.y-dragStart.y)});
+  // Always include angle so the API treats surface_y as box-relative. Payloads
+  // without angle are kept for older clients that sent an image-relative y.
+  setBox({x:Math.min(dragStart.x,next.x),y:Math.min(dragStart.y,next.y),width:Math.abs(next.x-dragStart.x),height:Math.abs(next.y-dragStart.y),angle:0});
  };
  const finishDrawing=()=>setDragStart(null);
  const validBox=Boolean(box&&box.width>=0.02&&box.height>=0.02);
