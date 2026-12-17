@@ -134,6 +134,14 @@ def test_elaboration_crud_membership_move_and_session_integrity(tmp_path, monkey
         second = second.json()
         assert first["description"] == "**massa**"
         assert [item["id"] for item in client.get(f"/api/elaborations/{first['elaboration_code']}").json()["sessions"]] == [sessions[0]["id"]]
+        with main.connect() as db:
+            db.execute("UPDATE sessions SET started_at=? WHERE id=?", ("2026-12-12T20:08:00+02:00", sessions[0]["id"]))
+            db.execute("UPDATE sessions SET started_at=? WHERE id=?", ("2026-12-07T14:21:00+00:00", sessions[1]["id"]))
+            db.execute("UPDATE elaborations SET created_at=? WHERE id=?", ("2026-12-01T00:00:00+00:00", first["id"]))
+            db.execute("UPDATE elaborations SET created_at=? WHERE id=?", ("2026-12-30T00:00:00+00:00", second["id"]))
+        sorted_groups = client.get("/api/elaborations").json()
+        assert [item["id"] for item in sorted_groups] == [first["id"], second["id"]]
+        assert sorted_groups[0]["activity_at"] == "2026-12-12T20:08:00+02:00"
 
         listed = client.get("/api/sessions").json()
         by_id = {item["id"]: item for item in listed}

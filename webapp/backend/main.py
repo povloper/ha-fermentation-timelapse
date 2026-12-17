@@ -460,14 +460,32 @@ def elaboration_summary(row: sqlite3.Row, db: sqlite3.Connection) -> dict:
         session["elaboration_id"] = row["id"]
         session["elaboration_code"] = row["elaboration_code"]
         session["elaboration_name"] = row["name"]
+    activity_values = []
+    for session in serialized_sessions:
+        measurement = session.get("latest_measurement") or {}
+        activity_values.append(measurement.get("measured_at") or session.get("started_at"))
+    activity_at = max(activity_values, key=_activity_timestamp) if activity_values else row["created_at"]
     return {
         "id": row["id"],
         "elaboration_code": row["elaboration_code"],
         "name": row["name"],
         "description": row["description"],
         "created_at": row["created_at"],
+        "activity_at": activity_at,
         "sessions": serialized_sessions,
     }
+
+
+def _activity_timestamp(value: str | None) -> float:
+    if not value:
+        return 0
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return 0
 
 
 def _resolve_elaboration_row(db: sqlite3.Connection, elaboration_ref: str) -> sqlite3.Row:
@@ -596,7 +614,8 @@ def session_summary(row):
 def list_elaborations():
     with connect() as db:
         rows = db.execute("SELECT * FROM elaborations ORDER BY created_at DESC").fetchall()
-        return [elaboration_summary(row, db) for row in rows]
+        result = [elaboration_summary(row, db) for row in rows]
+        return sorted(result, key=lambda item: _activity_timestamp(item["activity_at"]), reverse=True)
 
 
 @app.post("/api/elaborations", status_code=201, summary="Crea una elaboració i hi agrupa sessions")
