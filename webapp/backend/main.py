@@ -145,7 +145,23 @@ def migrate() -> None:
             added_at TEXT NOT NULL,
             PRIMARY KEY (elaboration_id, session_id)
         )""")
-        db.execute("CREATE INDEX IF NOT EXISTS idx_elaboration_sessions_session ON elaboration_sessions(session_id)")
+        # A session belongs to one elaboration. When upgrading older data that
+        # allowed duplicates, keep the membership in the newest-created group.
+        db.execute("""DELETE FROM elaboration_sessions
+            WHERE rowid NOT IN (
+                SELECT membership.rowid
+                FROM elaboration_sessions AS membership
+                JOIN elaborations AS current_group ON current_group.id=membership.elaboration_id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM elaboration_sessions AS newer_membership
+                    JOIN elaborations AS newer_group ON newer_group.id=newer_membership.elaboration_id
+                    WHERE newer_membership.session_id=membership.session_id
+                      AND (newer_group.created_at>current_group.created_at
+                           OR (newer_group.created_at=current_group.created_at AND newer_group.id>current_group.id))
+                )
+            )""")
+        db.execute("DROP INDEX IF EXISTS idx_elaboration_sessions_session")
+        db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_elaboration_sessions_session ON elaboration_sessions(session_id)")
         session_columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
         if "rotation_degrees" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN rotation_degrees INTEGER NOT NULL DEFAULT 0")
@@ -452,6 +468,16 @@ def _replace_elaboration_sessions(db: sqlite3.Connection, elaboration_id: str, s
         ).fetchall()
         if len(found) != len(ids):
             raise HTTPException(422, "Una o més sessions no existeixen o són a la paperera")
+        placeholders = ",".join("?" for _ in ids)
+        conflicts = db.execute(
+            f"SELECT sessions.session_code, elaborations.name FROM elaboration_sessions "
+            f"JOIN elaborations ON elaborations.id=elaboration_sessions.elaboration_id "
+            f"JOIN sessions ON sessions.id=elaboration_sessions.session_id "
+            f"WHERE elaboration_sessions.session_id IN ({placeholders}) AND elaboration_sessions.elaboration_id<>? LIMIT 1",
+            (*ids, elaboration_id),
+        ).fetchone()
+        if conflicts:
+            raise HTTPException(409, f"La sessió #{conflicts['session_code']} ja pertany a l’elaboració «{conflicts['name']}»")
     db.execute("DELETE FROM elaboration_sessions WHERE elaboration_id=?", (elaboration_id,))
     added_at = datetime.now(timezone.utc).isoformat()
     db.executemany(
@@ -568,6 +594,7 @@ def update_elaboration(elaboration_ref: str, body: ElaborationUpdate):
     if "description" in changes:
         changes["description"] = (changes["description"] or "").strip()
     with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
         row = db.execute(
             "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
             (elaboration_ref, elaboration_ref.strip().lstrip("#").upper()),
