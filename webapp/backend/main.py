@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Annotated
 
 from blink_client import BlinkConnectionError, BlinkRateLimitError, BlinkService
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel, Field
@@ -432,15 +432,19 @@ class SessionUpdate(BaseModel):
 
 
 class ElaborationCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
-    description: str = Field(default="", max_length=20000)
-    session_ids: list[str] = Field(default_factory=list, max_length=200)
+    name: str = Field(min_length=1, max_length=100, description="Required display name for the elaboration")
+    description: str = Field(default="", max_length=20000, description="Optional Markdown notes")
+    session_ids: list[str] = Field(default_factory=list, max_length=200, description="Optional session UUIDs or four-character codes to associate; each session may belong to one elaboration")
 
 
 class ElaborationUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
-    description: str | None = Field(default=None, max_length=20000)
-    session_ids: list[str] | None = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, min_length=1, max_length=100, description="Optional replacement name")
+    description: str | None = Field(default=None, max_length=20000, description="Optional replacement Markdown notes")
+    session_ids: list[str] | None = Field(default=None, max_length=200, description="Optional full replacement membership. Use an empty list to detach all sessions; values may be session UUIDs or four-character codes.")
+
+
+class ElaborationSessionMove(BaseModel):
+    session_ids: list[str] = Field(min_length=1, max_length=200, description="Session UUIDs or four-character session codes to move into this elaboration")
 
 
 def elaboration_summary(row: sqlite3.Row, db: sqlite3.Connection) -> dict:
@@ -449,18 +453,53 @@ def elaboration_summary(row: sqlite3.Row, db: sqlite3.Connection) -> dict:
         "WHERE elaboration_sessions.elaboration_id=? AND sessions.deleted_at IS NULL ORDER BY sessions.started_at DESC",
         (row["id"],),
     ).fetchall()
+    serialized_sessions = [session_summary(session) for session in sessions]
+    for session in serialized_sessions:
+        # A newly written membership is not visible to session_summary's
+        # independent connection until this transaction commits.
+        session["elaboration_id"] = row["id"]
+        session["elaboration_code"] = row["elaboration_code"]
+        session["elaboration_name"] = row["name"]
     return {
         "id": row["id"],
         "elaboration_code": row["elaboration_code"],
         "name": row["name"],
         "description": row["description"],
         "created_at": row["created_at"],
-        "sessions": [session_summary(session) for session in sessions],
+        "sessions": serialized_sessions,
     }
 
 
+def _resolve_elaboration_row(db: sqlite3.Connection, elaboration_ref: str) -> sqlite3.Row:
+    row = db.execute(
+        "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
+        (elaboration_ref, elaboration_ref.strip().lstrip("#").upper()),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(404, "No s’ha trobat l’elaboració")
+    return row
+
+
+def _resolve_session_refs(db: sqlite3.Connection, session_refs: list[str]) -> list[str]:
+    if len(set(session_refs)) != len(session_refs):
+        raise HTTPException(422, "La llista conté sessions duplicades")
+    ids: list[str] = []
+    for session_ref in session_refs:
+        normalized_code = session_ref.strip().lstrip("#").upper()
+        row = db.execute(
+            "SELECT id,deleted_at FROM sessions WHERE id=? OR upper(session_code)=?",
+            (session_ref, normalized_code),
+        ).fetchone()
+        if row is None or row["deleted_at"] is not None:
+            raise HTTPException(422, f"La sessió «{session_ref}» no existeix o és a la paperera")
+        ids.append(row["id"])
+    if len(set(ids)) != len(ids):
+        raise HTTPException(422, "La llista conté la mateixa sessió més d’una vegada")
+    return ids
+
+
 def _replace_elaboration_sessions(db: sqlite3.Connection, elaboration_id: str, session_ids: list[str]) -> None:
-    ids = list(dict.fromkeys(session_ids))
+    ids = _resolve_session_refs(db, session_ids)
     if ids:
         placeholders = ",".join("?" for _ in ids)
         found = db.execute(
@@ -525,6 +564,15 @@ def session_summary(row):
     )
     visibility = "" if item["deleted_at"] else " AND deleted_at IS NULL"
     with connect() as db:
+        elaboration = db.execute(
+            "SELECT elaborations.id,elaborations.elaboration_code,elaborations.name "
+            "FROM elaboration_sessions JOIN elaborations ON elaborations.id=elaboration_sessions.elaboration_id "
+            "WHERE elaboration_sessions.session_id=?",
+            (item["id"],),
+        ).fetchone()
+        item["elaboration_id"] = elaboration["id"] if elaboration else None
+        item["elaboration_code"] = elaboration["elaboration_code"] if elaboration else None
+        item["elaboration_name"] = elaboration["name"] if elaboration else None
         item["measurement_count"] = db.execute(
             f"SELECT COUNT(*) FROM measurements WHERE session_id=?{visibility}", (item["id"],)
         ).fetchone()[0]
@@ -573,12 +621,7 @@ def create_elaboration(body: ElaborationCreate):
 @app.get("/api/elaborations/{elaboration_ref}", summary="Obre una elaboració pel seu identificador o codi")
 def get_elaboration(elaboration_ref: str):
     with connect() as db:
-        row = db.execute(
-            "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
-            (elaboration_ref, elaboration_ref.strip().lstrip("#").upper()),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(404, "No s’ha trobat l’elaboració")
+        row = _resolve_elaboration_row(db, elaboration_ref)
         return elaboration_summary(row, db)
 
 
@@ -595,12 +638,7 @@ def update_elaboration(elaboration_ref: str, body: ElaborationUpdate):
         changes["description"] = (changes["description"] or "").strip()
     with connect() as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute(
-            "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
-            (elaboration_ref, elaboration_ref.strip().lstrip("#").upper()),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(404, "No s’ha trobat l’elaboració")
+        row = _resolve_elaboration_row(db, elaboration_ref)
         if "name" in changes:
             db.execute("UPDATE elaborations SET name=? WHERE id=?", (changes["name"], row["id"]))
         if "description" in changes:
@@ -611,12 +649,47 @@ def update_elaboration(elaboration_ref: str, body: ElaborationUpdate):
         return elaboration_summary(updated, db)
 
 
+@app.post("/api/elaborations/{elaboration_ref}/sessions/move", summary="Mou sessions cap a aquesta elaboració")
+def move_elaboration_sessions(elaboration_ref: str, body: ElaborationSessionMove):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        elaboration = _resolve_elaboration_row(db, elaboration_ref)
+        ids = _resolve_session_refs(db, body.session_ids)
+        placeholders = ",".join("?" for _ in ids)
+        db.execute(f"DELETE FROM elaboration_sessions WHERE session_id IN ({placeholders})", ids)
+        added_at = datetime.now(timezone.utc).isoformat()
+        db.executemany(
+            "INSERT INTO elaboration_sessions (elaboration_id,session_id,added_at) VALUES (?,?,?)",
+            [(elaboration["id"], session_id, added_at) for session_id in ids],
+        )
+        updated = db.execute("SELECT * FROM elaborations WHERE id=?", (elaboration["id"],)).fetchone()
+        return elaboration_summary(updated, db)
+
+
+@app.delete("/api/elaborations/{elaboration_ref}", summary="Elimina una elaboració sense eliminar-ne les sessions")
+def delete_elaboration(elaboration_ref: str):
+    with connect() as db:
+        db.execute("BEGIN IMMEDIATE")
+        row = _resolve_elaboration_row(db, elaboration_ref)
+        db.execute("DELETE FROM elaboration_sessions WHERE elaboration_id=?", (row["id"],))
+        db.execute("DELETE FROM elaborations WHERE id=?", (row["id"],))
+        return {"deleted": True, "id": row["id"], "elaboration_code": row["elaboration_code"], "name": row["name"]}
+
+
 @app.get("/api/sessions")
-def list_sessions(include_deleted: bool = False, search: str | None = None, status: str | None = None):
+def list_sessions(
+    include_deleted: bool = False,
+    search: str | None = None,
+    status: str | None = None,
+    elaboration: str | None = Query(default=None, description="Filter by elaboration UUID or four-character code; use 'unassigned' for sessions in no elaboration"),
+):
     if status and status not in {"running", "paused", "finished", "deleted"}:
         raise HTTPException(422, "Unknown session status")
     search_value = search.strip().lstrip("#") if search else ""
     with connect() as db:
+        elaboration_id = None
+        if elaboration and elaboration.lower() != "unassigned":
+            elaboration_id = _resolve_elaboration_row(db, elaboration)["id"]
         query = "SELECT * FROM sessions"
         clauses = []
         params = []
@@ -630,6 +703,11 @@ def list_sessions(include_deleted: bool = False, search: str | None = None, stat
         if search_value:
             clauses.append("(upper(session_code)=? OR id=? OR name LIKE ?)")
             params.extend([search_value.upper(), search.strip(), f"%{search.strip()}%"])
+        if elaboration and elaboration.lower() == "unassigned":
+            clauses.append("NOT EXISTS (SELECT 1 FROM elaboration_sessions es WHERE es.session_id=sessions.id)")
+        elif elaboration_id:
+            clauses.append("EXISTS (SELECT 1 FROM elaboration_sessions es WHERE es.session_id=sessions.id AND es.elaboration_id=?)")
+            params.append(elaboration_id)
         if clauses:
             query += " WHERE " + " AND ".join(clauses)
         rows = db.execute(query + " ORDER BY started_at DESC", params).fetchall()

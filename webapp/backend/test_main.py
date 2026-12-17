@@ -112,6 +112,86 @@ def test_new_sessions_receive_distinct_four_character_codes(tmp_path, monkeypatc
         assert [session["session_code"] for session in deleted] == [codes[0]]
 
 
+def test_elaboration_crud_membership_move_and_session_integrity(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(main, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(main, "DB_PATH", tmp_path / "test.sqlite3")
+    monkeypatch.setattr(main.blink_service, "start", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "close", AsyncMock())
+    monkeypatch.setattr(main.blink_service, "status", lambda: {"connected": False, "cameras": [], "selected_camera": None})
+
+    with TestClient(main.app) as client:
+        sessions = [client.post("/api/sessions", json={"name": f"Sessió {index}"}).json() for index in range(3)]
+        first = client.post("/api/elaborations", json={
+            "name": "Intent 3", "description": "**massa**", "session_ids": [sessions[0]["session_code"]],
+        })
+        second = client.post("/api/elaborations", json={
+            "name": "Intent 4", "session_ids": [sessions[1]["id"]],
+        })
+        assert first.status_code == second.status_code == 201
+        first = first.json()
+        second = second.json()
+        assert first["description"] == "**massa**"
+        assert [item["id"] for item in client.get(f"/api/elaborations/{first['elaboration_code']}").json()["sessions"]] == [sessions[0]["id"]]
+
+        listed = client.get("/api/sessions").json()
+        by_id = {item["id"]: item for item in listed}
+        assert by_id[sessions[0]["id"]]["elaboration_id"] == first["id"]
+        assert by_id[sessions[0]["id"]]["elaboration_name"] == "Intent 3"
+        assert by_id[sessions[2]["id"]]["elaboration_id"] is None
+        assert [item["id"] for item in client.get("/api/sessions", params={"elaboration": first["elaboration_code"]}).json()] == [sessions[0]["id"]]
+        assert {item["id"] for item in client.get("/api/sessions", params={"elaboration": "unassigned"}).json()} == {sessions[2]["id"]}
+
+        duplicate = client.patch(f"/api/elaborations/{first['id']}", json={"session_ids": [sessions[0]["id"], sessions[0]["session_code"]]})
+        assert duplicate.status_code == 422 and "més d’una vegada" in duplicate.json()["detail"]
+        missing_session = client.patch(f"/api/elaborations/{first['id']}", json={"session_ids": ["missing"]})
+        assert missing_session.status_code == 422
+        missing_elaboration = client.get("/api/elaborations/missing")
+        assert missing_elaboration.status_code == 404
+
+        conflict = client.patch(f"/api/elaborations/{first['id']}", json={"name": "Canvi parcial", "session_ids": [sessions[2]["id"], sessions[1]["id"]]})
+        assert conflict.status_code == 409
+        unchanged = client.get(f"/api/elaborations/{first['id']}").json()
+        assert unchanged["name"] == "Intent 3"
+        assert [item["id"] for item in unchanged["sessions"]] == [sessions[0]["id"]]
+
+        # A saved measurement remains linked to its original session through moves and group deletion.
+        with main.connect() as db:
+            db.execute(
+                "INSERT INTO measurements (id,measured_at,temperature,sensors_json,notes,created_at,session_id) VALUES (?,?,?,?,?,?,?)",
+                ("measurement-kept", "2026-01-01T00:00:00+00:00", 20.0, "{}", "kept", "2026-01-01T00:00:00+00:00", sessions[1]["id"]),
+            )
+
+        detached = client.patch(f"/api/elaborations/{first['id']}", json={"session_ids": []})
+        assert detached.status_code == 200 and detached.json()["sessions"] == []
+        assert client.get(f"/api/sessions/{sessions[0]['id']}").json()["elaboration_id"] is None
+        failed_move = client.post(f"/api/elaborations/{first['id']}/sessions/move", json={"session_ids": [sessions[1]["id"], "missing"]})
+        assert failed_move.status_code == 422
+        assert [item["id"] for item in client.get(f"/api/elaborations/{second['id']}").json()["sessions"]] == [sessions[1]["id"]]
+        moved = client.post(f"/api/elaborations/{first['id']}/sessions/move", json={"session_ids": [sessions[1]["session_code"], sessions[0]["id"]]})
+        assert moved.status_code == 200
+        assert {item["id"] for item in moved.json()["sessions"]} == {sessions[0]["id"], sessions[1]["id"]}
+        assert client.get(f"/api/elaborations/{second['id']}").json()["sessions"] == []
+        assert client.get(f"/api/sessions/{sessions[1]['id']}").json()["elaboration_id"] == first["id"]
+        with main.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM measurements WHERE id='measurement-kept'").fetchone()[0] == 1
+
+        replaced = client.patch(f"/api/elaborations/{first['id']}", json={"name": "Intent 3 corregit", "session_ids": [sessions[2]["id"]]})
+        assert replaced.status_code == 200
+        assert replaced.json()["name"] == "Intent 3 corregit"
+        assert [item["id"] for item in replaced.json()["sessions"]] == [sessions[2]["id"]]
+        assert client.get(f"/api/sessions/{sessions[0]['id']}").json()["elaboration_id"] is None
+
+        deleted = client.delete(f"/api/elaborations/{first['id']}")
+        assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+        assert client.get(f"/api/elaborations/{first['id']}").status_code == 404
+        for session in sessions:
+            assert client.get(f"/api/sessions/{session['id']}").status_code == 200
+        with main.connect() as db:
+            assert db.execute("SELECT COUNT(*) FROM measurements WHERE id='measurement-kept'").fetchone()[0] == 1
+
+
 def test_blink_capture_saves_image_and_device_readings(tmp_path, monkeypatch):
     from unittest.mock import AsyncMock
 
@@ -448,6 +528,27 @@ def test_mcp_oauth_grants_full_access_and_rotates_refresh_token(tmp_path, monkey
         assert "get_growth_annotation" in tool_list.text
         assert "get_session_frame_photo" in tool_list.text
         assert "create_session_api_sessions_post" in tool_list.text
+        for name in (
+            "list_elaborations_api_elaborations_get", "create_elaboration_api_elaborations_post",
+            "get_elaboration_api_elaborations__elaboration_ref__get", "update_elaboration_api_elaborations__elaboration_ref__patch",
+            "delete_elaboration_api_elaborations__elaboration_ref__delete",
+            "move_elaboration_sessions_api_elaborations__elaboration_ref__sessions_move_post",
+        ):
+            assert name in tool_list.text
+        tool_call = client.post(
+            "/mcp",
+            headers={
+                "Authorization": f"Bearer {issued['access_token']}",
+                "Accept": "application/json, text/event-stream",
+                "Mcp-Session-Id": session_id,
+            },
+            json={
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {"name": "list_elaborations_api_elaborations_get", "arguments": {}},
+            },
+        )
+        assert tool_call.status_code == 200
+        assert '"isError":false' in tool_call.text or '"isError": false' in tool_call.text
         refreshed = client.post("/token", data={
             "grant_type": "refresh_token",
             "client_id": client_id,
