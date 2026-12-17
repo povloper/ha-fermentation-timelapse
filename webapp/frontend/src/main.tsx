@@ -168,6 +168,7 @@ function App(){
  function startNewSession(){setNewName('Fermentació nova');setNewDescription('');setNewInterval(active?active.interval_seconds/60:5);setNewRotation(0);setNewCamera(blinkStatus.cameras[0]?.name||'');setModal('new')}
  const go=(next:Page)=>navigate(next);
  const openSession=(s:Session)=>navigate('session',s.id);
+ const openSessionFromList=(s:Session)=>{if(window.location.pathname!=='/sessions')navigate('sessions');openSession(s)};
  const heading:Record<Page,string>={elaborations:'Elaboracions',elaboration:currentElaboration?.name||'Elaboració',sessions:'Sessions',session:current?.name||'Sessió',measurements:'Quadern de mesures',growth:'Creixement',trash:'Paperera'};
 
  return <div className="app-shell">
@@ -185,7 +186,7 @@ function App(){
      {page==='elaborations'&&<ElaborationList elaborations={elaborations} sessions={sessions.filter(s=>!s.deleted_at)} onOpen={item=>navigate('elaboration',item.id)} onNew={startNewElaboration}/>}
      {page==='elaboration'&&currentElaboration&&<ElaborationDetail elaboration={currentElaboration} onSession={openSession} onEdit={()=>editElaboration(currentElaboration)}/>}
      {page==='elaboration'&&!currentElaboration&&<div className="empty-state compact-empty"><h3>No s’ha trobat l’elaboració</h3><p>Pot ser que l’enllaç ja no sigui vàlid.</p><button className="soft-button" onClick={()=>navigate('elaborations')}>Torna a elaboracions</button></div>}
-     {page==='sessions'&&<SessionList sessions={sessions.filter(s=>!s.deleted_at)} onOpen={openSession} onNew={startNewSession} onEdit={editSession} onDelete={s=>{setTarget(s);setModal('delete-session')}} onAction={action} onAnalysis={openAnalysis} busy={busy} captureBusy={captureBusy}/>}
+     {page==='sessions'&&<SessionList sessions={sessions.filter(s=>!s.deleted_at)} onOpen={openSessionFromList} onNew={startNewSession} onEdit={editSession} onDelete={s=>{setTarget(s);setModal('delete-session')}} onAction={action} onAnalysis={openAnalysis} busy={busy} captureBusy={captureBusy}/>}
      {page==='session'&&current&&<SessionDetail session={current} measurements={measurements.filter(m=>m.session_id===current.id&&!m.deleted_at).sort((a,b)=>a.measured_at.localeCompare(b.measured_at))} onAction={action} onUpload={()=>setUploadOpen(true)} onDeleteMeasurement={m=>{setTargetMeasure(m);setModal('delete-measurement')}} onRotate={editPhotoRotation} onAnalysis={()=>openAnalysis(current)} onCalibration={()=>setCalibrationSession(current)} onVideo={generateVideo} busy={busy} captureBusy={captureBusy}/>}
      {page==='session'&&!current&&<div className="empty-state compact-empty"><h3>No s’ha trobat la sessió</h3><p>Pot haver estat eliminada o l’enllaç ja no és vàlid.</p><button className="soft-button" onClick={()=>navigate('sessions')}>Torna a sessions</button></div>}
      {page==='measurements'&&<MeasurementList items={visibleMeasurements.filter(m=>!m.deleted_at)} sessions={sessions} onDelete={m=>{setTargetMeasure(m);setModal('delete-measurement')}} onRotate={editPhotoRotation} onSession={s=>openSession(s)} onUpload={()=>setUploadOpen(true)}/>}
