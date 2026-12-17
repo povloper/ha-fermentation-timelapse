@@ -131,11 +131,14 @@ def migrate() -> None:
         db.execute("CREATE INDEX IF NOT EXISTS idx_sessions_status ON sessions(status, next_capture_at)")
         db.execute("CREATE INDEX IF NOT EXISTS idx_measurements_time ON measurements(measured_at DESC)")
         db.execute("""CREATE TABLE IF NOT EXISTS elaborations (
-            id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL, elaboration_code TEXT
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at TEXT NOT NULL, elaboration_code TEXT,
+            description TEXT NOT NULL DEFAULT ''
         )""")
         elaboration_columns = {row[1] for row in db.execute("PRAGMA table_info(elaborations)")}
         if "elaboration_code" not in elaboration_columns:
             db.execute("ALTER TABLE elaborations ADD COLUMN elaboration_code TEXT")
+        if "description" not in elaboration_columns:
+            db.execute("ALTER TABLE elaborations ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         db.execute("""CREATE TABLE IF NOT EXISTS elaboration_sessions (
             elaboration_id TEXT NOT NULL REFERENCES elaborations(id) ON DELETE CASCADE,
             session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
@@ -154,6 +157,8 @@ def migrate() -> None:
             db.execute("ALTER TABLE sessions ADD COLUMN growth_surface_y REAL")
         if "session_code" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN session_code TEXT")
+        if "description" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         for row in db.execute("SELECT id FROM sessions WHERE session_code IS NULL OR session_code=''").fetchall():
             db.execute("UPDATE sessions SET session_code=? WHERE id=?", (_new_session_code(db), row["id"]))
         db.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sessions_code ON sessions(session_code)")
@@ -392,6 +397,7 @@ def _image_size(folder: Path, filename: str | None) -> int | None:
 
 class SessionCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=20000)
     interval_seconds: int = Field(default=300, ge=60, le=86400)
     rotation_degrees: int = Field(default=0, ge=0, le=270)
     camera_name: str | None = Field(default=None, max_length=255)
@@ -401,6 +407,7 @@ class SessionCreate(BaseModel):
 
 class SessionUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=20000)
     interval_seconds: int | None = Field(default=None, ge=60, le=86400)
     rotation_degrees: int | None = Field(default=None, ge=0, le=270)
     camera_name: str | None = Field(default=None, max_length=255)
@@ -410,11 +417,13 @@ class SessionUpdate(BaseModel):
 
 class ElaborationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=20000)
     session_ids: list[str] = Field(default_factory=list, max_length=200)
 
 
 class ElaborationUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
+    description: str | None = Field(default=None, max_length=20000)
     session_ids: list[str] | None = Field(default=None, max_length=200)
 
 
@@ -428,6 +437,7 @@ def elaboration_summary(row: sqlite3.Row, db: sqlite3.Connection) -> dict:
         "id": row["id"],
         "elaboration_code": row["elaboration_code"],
         "name": row["name"],
+        "description": row["description"],
         "created_at": row["created_at"],
         "sessions": [session_summary(session) for session in sessions],
     }
@@ -526,8 +536,8 @@ def create_elaboration(body: ElaborationCreate):
         code = _new_elaboration_code(db)
         now = datetime.now(timezone.utc).isoformat()
         db.execute(
-            "INSERT INTO elaborations (id,name,created_at,elaboration_code) VALUES (?,?,?,?)",
-            (elaboration_id, name, now, code),
+            "INSERT INTO elaborations (id,name,created_at,elaboration_code,description) VALUES (?,?,?,?,?)",
+            (elaboration_id, name, now, code, body.description.strip()),
         )
         _replace_elaboration_sessions(db, elaboration_id, body.session_ids)
         row = db.execute("SELECT * FROM elaborations WHERE id=?", (elaboration_id,)).fetchone()
@@ -555,6 +565,8 @@ def update_elaboration(elaboration_ref: str, body: ElaborationUpdate):
         changes["name"] = changes["name"].strip()
         if not changes["name"]:
             raise HTTPException(422, "El nom de l’elaboració no pot estar buit")
+    if "description" in changes:
+        changes["description"] = (changes["description"] or "").strip()
     with connect() as db:
         row = db.execute(
             "SELECT * FROM elaborations WHERE id=? OR upper(elaboration_code)=?",
@@ -564,6 +576,8 @@ def update_elaboration(elaboration_ref: str, body: ElaborationUpdate):
             raise HTTPException(404, "No s’ha trobat l’elaboració")
         if "name" in changes:
             db.execute("UPDATE elaborations SET name=? WHERE id=?", (changes["name"], row["id"]))
+        if "description" in changes:
+            db.execute("UPDATE elaborations SET description=? WHERE id=?", (changes["description"], row["id"]))
         if "session_ids" in changes:
             _replace_elaboration_sessions(db, row["id"], changes["session_ids"] or [])
         updated = db.execute("SELECT * FROM elaborations WHERE id=?", (row["id"],)).fetchone()
@@ -630,8 +644,8 @@ async def create_session(body: SessionCreate):
             else None
         )
         db.execute(
-            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,camera_name,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at,session_code) VALUES (?,?, 'running', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?, ?)",
-            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, camera_name, int(body.measure_growth), body.growth_method, now.isoformat(), first_capture_at, now.isoformat(), session_code),
+            "INSERT INTO sessions (id,name,status,interval_seconds,rotation_degrees,camera_name,measure_growth,growth_method,started_at,ended_at,next_capture_at,last_error,deleted_at,created_at,session_code,description) VALUES (?,?, 'running', ?, ?, ?, ?, ?, ?, NULL, ?, NULL, NULL, ?, ?, ?)",
+            (session_id, body.name.strip(), body.interval_seconds, body.rotation_degrees, camera_name, int(body.measure_growth), body.growth_method, now.isoformat(), first_capture_at, now.isoformat(), session_code, body.description.strip()),
         )
     if blink_status["connected"] and not running:
         try:
@@ -667,6 +681,8 @@ def update_session(session_id: str, body: SessionUpdate):
             fields["name"] = fields["name"].strip()
             if not fields["name"]:
                 raise HTTPException(422, "El nom de la sessió no pot estar buit")
+        if "description" in fields:
+            fields["description"] = (fields["description"] or "").strip()
         if "measure_growth" in fields:
             fields["measure_growth"] = int(fields["measure_growth"])
         if "interval_seconds" in fields and row["status"] == "running":
