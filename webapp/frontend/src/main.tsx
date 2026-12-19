@@ -252,20 +252,40 @@ function SessionDetail({session:s,measurements,onAction,onUpload,onDeleteMeasure
  {!measurements.length&&<div className="empty-state compact-empty"><div className="empty-symbol"><Camera/></div><h3>La sessió ha començat</h3><p>{s.last_error||'Quan arribi l’interval següent, aquí apareixerà la captura automàtica.'} També pots pujar fotos que ja tens.</p><button className="primary-button" onClick={onUpload}><ImagePlus size={16}/>Afegeix una fotografia</button></div>}</>
 }
 
+const photoImageCache=new Map<string,HTMLImageElement>();
+const photoImageLoads=new Map<string,Promise<HTMLImageElement>>();
+function warmPhoto(src:string):Promise<HTMLImageElement>{
+ const cached=photoImageCache.get(src);
+ if(cached?.complete&&cached.naturalWidth>0){photoImageCache.delete(src);photoImageCache.set(src,cached);return Promise.resolve(cached)}
+ const pending=photoImageLoads.get(src);
+ if(pending)return pending;
+ const image=new Image();
+ let resolveLoad!:(image:HTMLImageElement)=>void;
+ let rejectLoad!:(error:Error)=>void;
+ const load=new Promise<HTMLImageElement>((resolve,reject)=>{resolveLoad=resolve;rejectLoad=reject});
+ photoImageLoads.set(src,load);
+ let settled=false;
+ const ready=()=>{if(settled)return;settled=true;void image.decode().catch(()=>{}).then(()=>{photoImageCache.set(src,image);while(photoImageCache.size>24){const oldest=photoImageCache.keys().next().value;if(oldest)photoImageCache.delete(oldest);else break}photoImageLoads.delete(src);resolveLoad(image)})};
+ image.onload=ready;
+ image.onerror=()=>{photoImageLoads.delete(src);rejectLoad(new Error('No s’ha pogut carregar la fotografia'))};
+ image.src=src;
+ if(image.complete&&image.naturalWidth>0)ready();
+ return load;
+}
 function StablePhoto({src,alt,className}:{src:string;alt:string;className?:string}){
- const [displayedSrc,setDisplayedSrc]=useState(src);
+ const [displayedSrc,setDisplayedSrc]=useState<string|null>(null);
+ const [loading,setLoading]=useState(false);
  useEffect(()=>{
-  if(src===displayedSrc)return;
-  let active=true,finished=false;
-  const image=new Image();
-  const showWhenReady=()=>{if(finished)return;finished=true;void image.decode().catch(()=>{}).then(()=>{if(active)setDisplayedSrc(src)})};
-  image.onload=showWhenReady;
-  image.onerror=()=>{if(active)setDisplayedSrc(src)};
-  image.src=src;
-  if(image.complete&&image.naturalWidth>0)showWhenReady();
-  return()=>{active=false};
- },[src,displayedSrc]);
- return <img src={displayedSrc} alt={alt} className={className} draggable={false}/>;
+  let active=true;
+  let timer:number|undefined;
+  const cached=photoImageCache.get(src);
+  if(cached?.complete&&cached.naturalWidth>0){setDisplayedSrc(src);setLoading(false);return()=>{active=false}};
+  setLoading(false);
+  timer=window.setTimeout(()=>{if(active)setLoading(true)},500);
+  void warmPhoto(src).then(()=>{if(active){if(timer!==undefined)window.clearTimeout(timer);setDisplayedSrc(src);setLoading(false)}}).catch(()=>{if(active){if(timer!==undefined)window.clearTimeout(timer);setDisplayedSrc(src);setLoading(false)}});
+  return()=>{active=false;if(timer!==undefined)window.clearTimeout(timer)};
+ },[src]);
+ return <div className="stable-photo">{displayedSrc&&<img src={displayedSrc} alt={alt} className={className} draggable={false} />}{loading&&<div className="photo-loading-overlay" role="status" aria-live="polite"><span className="loading-spinner"/><span>Carregant foto…</span></div>}</div>;
 }
 
 function SessionFrameScrubber({session,measurements,onDelete,onRotate}:{session:Session;measurements:Measurement[];onDelete:(measurement:Measurement)=>void;onRotate:(measurement:Measurement)=>void}){
@@ -285,7 +305,7 @@ function SessionFrameScrubber({session,measurements,onDelete,onRotate}:{session:
  const measurement=measurements[frameIndex];
  useEffect(()=>{
   [measurements[frameIndex-1],measurements[frameIndex+1]].forEach(frame=>{
-   if(frame?.image_annotated){const image=new Image();image.src=photoSrc(frame)}
+   if(frame?.image_annotated)void warmPhoto(photoSrc(frame)).catch(()=>{});
   });
  },[measurements,frameIndex]);
  if(!measurement)return null;
@@ -353,6 +373,16 @@ function AnalysisFrameScrubber({frames,sessionId,version,analysisUpdatedAt}:{fra
  const imageUrl=variant==='original'?`/api/session-captures/${sessionId}/${encodeURIComponent(frame.file||'')}`:result?.annotated_file?`/api/analysis-images/${sessionId}/${version}/${encodeURIComponent(result.annotated_file)}?v=${encodeURIComponent(analysisUpdatedAt)}`:'';
  const imageAvailable=variant==='original'?frame.source_available:Boolean(result?.annotated_file);
  const currentLabel=variant==='original'?'Original capturada':growthMethods.find(([method])=>method===variant)?.[1]||'Anotació';
+ useEffect(()=>{
+  [frames[frameIndex-1],frames[frameIndex+1]].forEach(adjacent=>{
+   if(!adjacent)return;
+   const adjacentResult=variant==='original'?null:adjacent.methods?.[variant];
+   const adjacentAvailable=variant==='original'?adjacent.source_available:Boolean(adjacentResult?.annotated_file);
+   if(!adjacentAvailable)return;
+   const adjacentUrl=variant==='original'?`/api/session-captures/${sessionId}/${encodeURIComponent(adjacent.file||'')}`:`/api/analysis-images/${sessionId}/${version}/${encodeURIComponent(adjacentResult.annotated_file)}?v=${encodeURIComponent(analysisUpdatedAt)}`;
+   void warmPhoto(adjacentUrl).catch(()=>{});
+  });
+ },[frames,frameIndex,variant,sessionId,version,analysisUpdatedAt]);
  return <section className={`analysis-frame-viewer ${frame.source_deleted?'source-deleted':''}`} aria-label="Fotografies analitzades de la sessió">
   <header className="analysis-viewer-header"><div><b>Fotograma {frameIndex+1} de {frames.length}</b><time>{fmtDate(frame.time)}</time></div><span className={`analysis-photo-state ${frame.source_deleted?'deleted':''}`}>{frame.source_deleted?'Eliminada · fora dels recomptes':'Inclosa als recomptes'}</span></header>
   <div className="analysis-frame-stage">{imageAvailable?<StablePhoto src={imageUrl} alt={`${currentLabel}, foto ${frame.frame_id??frameIndex+1}`}/>:<div className="analysis-photo-missing">{variant==='original'?'Original no disponible':result?.reason||'Aquest mètode no ha generat una anotació.'}</div>}</div>

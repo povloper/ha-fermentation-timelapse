@@ -222,6 +222,10 @@ body{font-size:14px;color:#1f2c23}
 .growth-legend>span{display:flex;align-items:center;gap:7px;color:#405542;font-size:12px;font-weight:700}
 .growth-legend i{width:16px;height:3px;border-radius:3px;display:inline-block}
 .growth-legend small{color:#778477;font:11px var(--mono)}
+.stable-photo{position:relative;display:grid;place-items:center;width:100%;min-height:220px;max-width:100%;max-height:min(72vh,700px)}
+.stable-photo img{display:block;width:auto;height:auto;max-width:100%;max-height:min(72vh,700px);object-fit:contain;user-select:none}
+.photo-loading-overlay{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;gap:10px;background:#1c29274d;color:#fff;font-size:12px;font-weight:600;backdrop-filter:blur(1px)}
+@media(max-width:600px){.stable-photo,.stable-photo img{max-height:min(72vh,620px)}}
 .growth-series-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .growth-grid-line{stroke:#e5e9e1;stroke-width:.7;vector-effect:non-scaling-stroke}
 .growth-hover-line{stroke:#344e3b;stroke-width:1;stroke-dasharray:3 2;vector-effect:non-scaling-stroke;pointer-events:none}.growth-hover-card{position:absolute;z-index:2;top:7px;left:7px;min-width:174px;padding:8px 10px;border:1px solid #ffffff40;border-radius:7px;background:#253b30ed;color:#f8f7f2;box-shadow:0 3px 12px #17231d30;font-size:10px;pointer-events:none}.growth-hover-card>strong{display:block;margin-bottom:5px;font:600 10px var(--mono);color:#e5d58f}.growth-hover-card>div{display:grid;grid-template-columns:8px 1fr auto;align-items:center;gap:6px;padding:2px 0}.growth-hover-card i{width:7px;height:7px;border-radius:50%}.growth-hover-card span{color:#e2e8de}.growth-hover-card b{font:500 10px var(--mono);color:#fff}.chart-time-axis{grid-column:2;position:relative;height:22px;color:#737e71;font:9px var(--mono);white-space:nowrap}.chart-time-axis>span{position:absolute;top:5px;transform:translateX(-50%)}.chart-time-axis .chart-time-start{left:0;transform:none}.combined-growth-chart .chart-area{touch-action:pan-y}
