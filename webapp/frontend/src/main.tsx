@@ -47,7 +47,7 @@ function routeFromPath(pathname:string):Route{
  if(parts[0]==='sessions')return {page:'sessions',sessionId:''};
  if(parts[0]==='measurements')return {page:'measurements',sessionId:''};
  if(parts[0]==='trash')return {page:'trash',sessionId:''};
- return {page:'elaborations',sessionId:''};
+ return {page:'sessions',sessionId:''};
 }
 function pathForRoute(page:Page,sessionId=''){
  if(page==='elaboration'&&sessionId)return `/elaborations/${encodeURIComponent(sessionId)}`;
@@ -134,7 +134,7 @@ function App(){
  }
  useEffect(()=>{void refresh();const timer=setInterval(()=>void refresh(),15000);return()=>clearInterval(timer)},[]);
  useEffect(()=>{
-   if(window.location.pathname==='/')window.history.replaceState(null,'','/elaborations');
+   if(window.location.pathname==='/')window.history.replaceState(null,'','/sessions');
    const onPopState=()=>applyRoute(routeFromPath(window.location.pathname));
    window.addEventListener('popstate',onPopState);
    const initial=routeFromPath(window.location.pathname);
