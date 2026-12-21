@@ -20,6 +20,7 @@
 ## Versioning and commits
 
 - The web UI version comes from `webapp/frontend/package.json`. Bump that manifest and its lockfile for every code or documentation change before committing; the local `.githooks/pre-commit` hook does this and stages the version files automatically. Keep this rule in force for future assistant changes.
+- Whenever reporting a commit or push to the user, include the web UI version from `webapp/frontend/package.json`.
 - Coolify supplies `SOURCE_COMMIT` at runtime for the health response. The Dockerfile generates the UTC build date; do not make operators configure version, commit, or build-date variables by hand.
 - Coolify production should follow `main` and use Deploy on push so each pushed commit is deployed automatically.
 - Commit changes locally when requested. Push to `origin` only when explicitly requested by the user.
