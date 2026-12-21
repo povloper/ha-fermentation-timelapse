@@ -26,7 +26,7 @@ METHOD_PARAMETERS = {
         "transition_window_rows": 3,
     },
 }
-FRAME_NAME = re.compile(r"[0-9]{6}_[0-9]{8}_[0-9]{6}\.jpg")
+FRAME_NAME = re.compile(r"[0-9]{6}_[0-9]{8}_[0-9]{6}\.(?:jpg|webp)")
 SESSION_ID = re.compile(r"[A-Fa-f0-9]{32}")
 
 
@@ -348,7 +348,7 @@ def _annotate(rgb: Image.Image, gray: bytes, box: dict | None, method: str, meas
     if method == "bright_pixels":
         draw.text((6, 25), "Verd: gris >=155; tall 55% de la fila", fill="white", stroke_width=2, stroke_fill="black")
     filename.parent.mkdir(parents=True, exist_ok=True)
-    image.convert("RGB").save(filename, format="JPEG", quality=88, optimize=True)
+    image.convert("RGB").save(filename, format="WEBP", quality=82, method=5)
 
 
 def _version_folder(root: Path, entry_id: str, session_id: str, version: str) -> Path:
@@ -596,7 +596,7 @@ def process_frame(
                     reason = motion_note or "Camera movement could not be verified against fixed background points"
                 elif confidence < minimum_confidence and surface is not None:
                     reason = f"Low detector confidence ({confidence:.2f}): {reason}"
-                annotation_name = f"{int(frame.get('id', 0)):06d}_{method}.jpg"
+                annotation_name = f"{int(frame.get('id', 0)):06d}_{method}.webp"
                 annotation_path = output / "annotated" / method / annotation_name
                 measurement = {
                     "idempotency_key": f"{session_id}:{digest}:{version}:{method}",

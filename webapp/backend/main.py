@@ -933,6 +933,7 @@ def restore_measurement(measurement_id: str):
 def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUpdate):
     if body.rotation_degrees not in {0, 90, 180, 270}:
         raise HTTPException(422, "Rotation must be 0, 90, 180 or 270 degrees")
+    old_annotated_name = None
     with connect() as db:
         row = db.execute(
             "SELECT measurements.*,sessions.rotation_degrees AS session_rotation "
@@ -954,7 +955,8 @@ def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUp
         except Exception as exc:
             raise HTTPException(422, "The saved original image cannot be opened") from exc
 
-        annotated_name = row["image_annotated"] or f"{measurement_id}-annotated.jpg"
+        old_annotated_name = row["image_annotated"]
+        annotated_name = f"{measurement_id}-annotated.webp"
         annotated_path = IMAGE_DIR / annotated_name
         annotated = rotated.copy()
         draw = ImageDraw.Draw(annotated, "RGBA")
@@ -971,12 +973,16 @@ def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUp
             (padding * 2, padding * 2), label, fill="white", font=font,
             stroke_width=1, stroke_fill="black",
         )
-        annotated.save(annotated_path, "JPEG", quality=86, optimize=True, progressive=True)
+        annotated.save(annotated_path, "WEBP", quality=82, method=5)
 
         if row["session_id"] and row["session_frame"]:
             frame_dir = DATA_DIR / "sessions" / row["session_id"] / "captures"
             frame_dir.mkdir(parents=True, exist_ok=True)
-            rotated.save(frame_dir / row["session_frame"], "JPEG", quality=86, optimize=True, progressive=True)
+            frame_path = frame_dir / row["session_frame"]
+            if frame_path.suffix.lower() == ".webp":
+                rotated.save(frame_path, "WEBP", quality=82, method=5)
+            else:
+                rotated.save(frame_path, "JPEG", quality=86, optimize=True, progressive=True)
             first = db.execute(
                 "SELECT id FROM measurements WHERE session_id=? AND deleted_at IS NULL "
                 "AND session_frame IS NOT NULL ORDER BY measured_at,id LIMIT 1",
@@ -996,6 +1002,8 @@ def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUp
             (annotated_name, body.rotation_degrees, datetime.now(timezone.utc).isoformat(), measurement_id),
         )
         updated = db.execute("SELECT * FROM measurements WHERE id=?", (measurement_id,)).fetchone()
+    if old_annotated_name and old_annotated_name != annotated_name:
+        (IMAGE_DIR / old_annotated_name).unlink(missing_ok=True)
     return serialize(updated)
 
 
@@ -1049,7 +1057,7 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
         )
         item["source_deleted"] = source_deleted
         filename = item.get("file")
-        safe_filename = isinstance(filename, str) and re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.jpg", filename)
+        safe_filename = isinstance(filename, str) and re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.(?:jpg|webp)", filename)
         item["source_available"] = bool(
             source_row is not None
             and safe_filename
@@ -1068,7 +1076,7 @@ def _include_analysis_source_state(session_id: str, analysis_result: dict | None
                     method in {"brightness_threshold", "brightness_edge", "bright_pixels"}
                     and isinstance(annotation, str)
                     and re.fullmatch(
-                        r"\d{6}_(brightness_threshold|brightness_edge|bright_pixels)\.jpg",
+                        r"\d{6}_(brightness_threshold|brightness_edge|bright_pixels)\.(?:jpg|webp)",
                         annotation,
                     )
                 ):
@@ -1255,25 +1263,27 @@ def get_session_video(session_id: str):
 def get_growth_annotation(session_id: str, version: str, filename: str):
     import growth
 
-    match = re.fullmatch(r"\d{6}_(brightness_threshold|brightness_edge|bright_pixels)\.jpg", filename)
+    match = re.fullmatch(r"\d{6}_(brightness_threshold|brightness_edge|bright_pixels)\.(?:jpg|webp)", filename)
     if not match:
         raise HTTPException(404, "Analysis annotation not found")
     folder = growth._version_folder(DATA_DIR, "web", session_id, version)
     path = (folder / "annotated" / match.group(1) / filename).resolve()
     if not path.is_relative_to(folder.resolve()) or not path.is_file():
         raise HTTPException(404, "Analysis annotation not found")
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store, max-age=0"})
+    media_type = "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.get("/api/session-captures/{session_id}/{filename}", response_class=FileResponse)
 def get_session_capture(session_id: str, filename: str):
-    if not re.fullmatch(r"[a-fA-F0-9]{32}", session_id) or not re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.jpg", filename):
+    if not re.fullmatch(r"[a-fA-F0-9]{32}", session_id) or not re.fullmatch(r"[0-9]{6,}_[0-9]{8}_[0-9]{6}\.(?:jpg|webp)", filename):
         raise HTTPException(404, "Session capture not found")
     capture_dir = (DATA_DIR / "sessions" / session_id / "captures").resolve()
     path = (capture_dir / filename).resolve()
     if not path.is_relative_to(capture_dir) or not path.is_file():
         raise HTTPException(404, "Session capture not found")
-    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "no-store, max-age=0"})
+    media_type = "image/webp" if path.suffix.lower() == ".webp" else "image/jpeg"
+    return FileResponse(path, media_type=media_type, headers={"Cache-Control": "no-store, max-age=0"})
 
 
 @app.post("/api/measurements", status_code=201)
@@ -1335,35 +1345,33 @@ async def create_measurement(
         IMAGE_DIR.mkdir(parents=True, exist_ok=True)
         is_blink_capture = any(key.startswith("blink.") for key in extra)
         stored_payload = payload
-        if is_blink_capture and image_format.upper() == "JPEG":
+        stored_format = image_format.upper()
+        if is_blink_capture:
             compressed = BytesIO()
-            original.save(compressed, format="JPEG", quality=84, optimize=True, progressive=True)
-            candidate = compressed.getvalue()
-            if len(candidate) < len(payload):
-                stored_payload = candidate
+            original.save(compressed, format="WEBP", quality=82, method=5)
+            stored_payload = compressed.getvalue()
+            stored_format = "WEBP"
         extension = (
-            ".jpg" if is_blink_capture and image_format.upper() == "JPEG"
+            ".webp" if is_blink_capture
             else {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp", "GIF": ".gif", "TIFF": ".tiff"}.get(image_format.upper(), ".img")
         )
-        original_name, annotated_name = f"{record_id}{extension}", f"{record_id}-annotated.jpg"
+        original_name, annotated_name = f"{record_id}{extension}", f"{record_id}-annotated.webp"
         (IMAGE_DIR / original_name).write_bytes(stored_payload)
         rotated = original.rotate(rotation_degrees, expand=True) if rotation_degrees else original.copy()
         if session_id:
             measured_dt = datetime.fromisoformat(measured.replace("Z", "+00:00")).astimezone(timezone.utc)
-            session_frame = f"{frame_number:06d}_{measured_dt.strftime('%Y%m%d_%H%M%S')}.jpg"
+            session_frame = f"{frame_number:06d}_{measured_dt.strftime('%Y%m%d_%H%M%S')}.webp"
             frame_dir = DATA_DIR / "sessions" / session_id / "captures"
             frame_dir.mkdir(parents=True, exist_ok=True)
             frame_path = frame_dir / session_frame
-            if is_blink_capture and image_format.upper() == "JPEG" and not rotation_degrees:
-                frame_path.write_bytes(stored_payload)
-            else:
-                rotated.save(frame_path, "JPEG", quality=86, optimize=True, progressive=True)
+            rotated.save(frame_path, "WEBP", quality=82, method=5)
         extra["_image"] = {
             "filename": image.filename,
             "content_type": image.content_type,
             "size_bytes": len(payload),
             "stored_size_bytes": len(stored_payload),
             "format": image_format,
+            "stored_format": stored_format,
             "width": image_width,
             "height": image_height,
             "exif": image_exif,
@@ -1376,7 +1384,7 @@ async def create_measurement(
         padding = max(12, annotated.width // 70)
         draw.rounded_rectangle((padding, padding, bounds[2] + padding * 3, bounds[3] + padding * 3), radius=padding, fill=(0, 0, 0, 175))
         draw.text((padding * 2, padding * 2), label, fill="white", font=font, stroke_width=1, stroke_fill="black")
-        annotated.save(IMAGE_DIR / annotated_name, "JPEG", quality=86, optimize=True, progressive=True)
+        annotated.save(IMAGE_DIR / annotated_name, "WEBP", quality=82, method=5)
     now = datetime.now(timezone.utc).isoformat()
     with connect() as db:
         db.execute("""INSERT INTO measurements (
