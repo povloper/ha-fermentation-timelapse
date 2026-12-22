@@ -171,6 +171,8 @@ def migrate() -> None:
             db.execute("ALTER TABLE sessions ADD COLUMN growth_box_json TEXT")
         if "growth_surface_y" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN growth_surface_y REAL")
+        if "frame_crop_json" not in session_columns:
+            db.execute("ALTER TABLE sessions ADD COLUMN frame_crop_json TEXT")
         if "session_code" not in session_columns:
             db.execute("ALTER TABLE sessions ADD COLUMN session_code TEXT")
         if "description" not in session_columns:
@@ -212,6 +214,7 @@ def migrate() -> None:
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (9, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (10, ?)", (datetime.now(timezone.utc).isoformat(),))
         db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (11, ?)", (datetime.now(timezone.utc).isoformat(),))
+        db.execute("INSERT OR IGNORE INTO schema_migrations VALUES (12, ?)", (datetime.now(timezone.utc).isoformat(),))
     import mcp_auth
 
     mcp_auth.DATA_DIR = DATA_DIR
@@ -431,6 +434,13 @@ class SessionUpdate(BaseModel):
     growth_method: str | None = None
 
 
+class SessionFrameCropUpdate(BaseModel):
+    x: float = Field(ge=0, le=1)
+    y: float = Field(ge=0, le=1)
+    width: float = Field(gt=0, le=1)
+    height: float = Field(gt=0, le=1)
+
+
 class ElaborationCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100, description="Required display name for the elaboration")
     description: str = Field(default="", max_length=20000, description="Optional Markdown notes")
@@ -580,6 +590,8 @@ def session_summary(row):
         if growth_box is not None and growth_surface_y is not None
         else None
     )
+    raw_crop = item.pop("frame_crop_json", None)
+    item["frame_crop"] = json.loads(raw_crop) if raw_crop else None
     visibility = "" if item["deleted_at"] else " AND deleted_at IS NULL"
     with connect() as db:
         elaboration = db.execute(
@@ -608,6 +620,80 @@ def session_summary(row):
         item["camera_name"] = blink_service.status().get("selected_camera")
     item["video_available"] = (DATA_DIR / "sessions" / item["id"] / "timelapse.mp4").is_file()
     return item
+
+
+def _crop_image(image: Image.Image, crop: dict[str, float]) -> Image.Image:
+    left = max(0, min(image.width - 1, round(crop["x"] * image.width)))
+    top = max(0, min(image.height - 1, round(crop["y"] * image.height)))
+    right = max(left + 1, min(image.width, round((crop["x"] + crop["width"]) * image.width)))
+    bottom = max(top + 1, min(image.height, round((crop["y"] + crop["height"]) * image.height)))
+    return image.crop((left, top, right, bottom))
+
+
+@app.put("/api/sessions/{session_id}/frame-crop")
+async def update_session_frame_crop(session_id: str, body: SessionFrameCropUpdate):
+    session_id = _resolve_session_id(session_id)
+    crop = {key: float(getattr(body, key)) for key in ("x", "y", "width", "height")}
+    if crop["x"] + crop["width"] > 1 or crop["y"] + crop["height"] > 1 or crop["width"] < 0.05 or crop["height"] < 0.05:
+        raise HTTPException(422, "El retall ha de quedar dins de la foto i tenir una mida mínima del 5 %")
+    staged: list[tuple[Path, Path]] = []
+    try:
+        with connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            session = db.execute("SELECT frame_crop_json,growth_box_json,growth_surface_y FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
+            if session is None:
+                raise HTTPException(404, "Session not found")
+            old_crop = json.loads(session["frame_crop_json"]) if session["frame_crop_json"] else {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0}
+            transformed_box = json.loads(session["growth_box_json"]) if session["growth_box_json"] else None
+            if transformed_box is not None and session["growth_surface_y"] is not None:
+                center_x = float(old_crop["x"]) + (float(transformed_box["x"]) + float(transformed_box["width"]) / 2) * float(old_crop["width"])
+                center_y = float(old_crop["y"]) + (float(transformed_box["y"]) + float(transformed_box["height"]) / 2) * float(old_crop["height"])
+                global_width = float(transformed_box["width"]) * float(old_crop["width"])
+                global_height = float(transformed_box["height"]) * float(old_crop["height"])
+                angle = math.radians(float(transformed_box.get("angle", 0)))
+                half_w = (abs(math.cos(angle)) * global_width + abs(math.sin(angle)) * global_height) / 2
+                half_h = (abs(math.sin(angle)) * global_width + abs(math.cos(angle)) * global_height) / 2
+                if center_x-half_w < crop["x"] or center_x+half_w > crop["x"]+crop["width"] or center_y-half_h < crop["y"] or center_y+half_h > crop["y"]+crop["height"]:
+                    raise HTTPException(422, "El retall ha d'incloure tota la caixa de creixement configurada")
+                transformed_box["x"] = (center_x - global_width / 2 - crop["x"]) / crop["width"]
+                transformed_box["y"] = (center_y - global_height / 2 - crop["y"]) / crop["height"]
+                transformed_box["width"] = global_width / crop["width"]
+                transformed_box["height"] = global_height / crop["height"]
+            rows = db.execute("SELECT id,image_original,rotation_degrees,session_frame FROM measurements WHERE session_id=? AND session_frame IS NOT NULL", (session_id,)).fetchall()
+            frame_dir = DATA_DIR / "sessions" / session_id / "captures"
+            frame_dir.mkdir(parents=True, exist_ok=True)
+            for row in rows:
+                if not row["image_original"]:
+                    raise HTTPException(409, "No es pot retallar: falta l'original d'una fotografia de la sessió")
+                source_path = IMAGE_DIR / row["image_original"]
+                if not source_path.is_file():
+                    raise HTTPException(409, "No es pot retallar: falta l'original d'una fotografia de la sessió")
+                with Image.open(source_path) as source:
+                    source.load()
+                    rotated = source.convert("RGB").rotate(int(row["rotation_degrees"] or 0), expand=True)
+                    cropped = _crop_image(rotated, crop)
+                    final_path = frame_dir / row["session_frame"]
+                    temp_path = frame_dir / f".{row['session_frame']}.{uuid.uuid4().hex}.tmp.webp"
+                    cropped.save(temp_path, "WEBP", quality=82, method=5)
+                    staged.append((temp_path, final_path))
+            for temp_path, final_path in staged:
+                temp_path.replace(final_path)
+            db.execute("UPDATE sessions SET frame_crop_json=?,growth_box_json=? WHERE id=?", (json.dumps(crop), json.dumps(transformed_box) if transformed_box is not None else None, session_id))
+            if rows:
+                db.execute("UPDATE sessions SET measure_growth=1 WHERE id=?", (session_id,))
+        if transformed_box is not None:
+            await process_growth_analysis(session_id)
+    except HTTPException:
+        for temp_path, _ in staged:
+            temp_path.unlink(missing_ok=True)
+        raise
+    except Exception as exc:
+        for temp_path, _ in staged:
+            temp_path.unlink(missing_ok=True)
+        raise HTTPException(500, f"No s'han pogut retallar les fotos: {exc}") from exc
+    with connect() as db:
+        updated = db.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
+    return session_summary(updated)
 
 
 @app.get("/api/elaborations", summary="Llista les elaboracions i les sessions agrupades")
@@ -936,7 +1022,7 @@ def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUp
     old_annotated_name = None
     with connect() as db:
         row = db.execute(
-            "SELECT measurements.*,sessions.rotation_degrees AS session_rotation "
+            "SELECT measurements.*,sessions.rotation_degrees AS session_rotation,sessions.frame_crop_json "
             "FROM measurements LEFT JOIN sessions ON sessions.id=measurements.session_id "
             "WHERE measurements.id=? AND measurements.deleted_at IS NULL",
             (measurement_id,),
@@ -952,6 +1038,8 @@ def update_measurement_rotation(measurement_id: str, body: MeasurementRotationUp
             with Image.open(original_path) as source:
                 source.load()
                 rotated = source.convert("RGB").rotate(body.rotation_degrees, expand=True)
+                if row["frame_crop_json"]:
+                    rotated = _crop_image(rotated, json.loads(row["frame_crop_json"]))
         except Exception as exc:
             raise HTTPException(422, "The saved original image cannot be opened") from exc
 
@@ -1312,10 +1400,11 @@ async def create_measurement(
     frame_number = None
     if session_id:
         with connect() as db:
-            session = db.execute("SELECT id,rotation_degrees FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
+            session = db.execute("SELECT id,rotation_degrees,frame_crop_json FROM sessions WHERE id=? AND deleted_at IS NULL", (session_id,)).fetchone()
             if session is None:
                 raise HTTPException(404, "Session not found")
             rotation_degrees = session["rotation_degrees"] or 0
+            frame_crop = json.loads(session["frame_crop_json"]) if session["frame_crop_json"] else None
             frame_number = db.execute("SELECT COUNT(*) FROM measurements WHERE session_id=?", (session_id,)).fetchone()[0] + 1
     if image and image.filename:
         payload = await image.read()
@@ -1358,6 +1447,8 @@ async def create_measurement(
         original_name, annotated_name = f"{record_id}{extension}", f"{record_id}-annotated.webp"
         (IMAGE_DIR / original_name).write_bytes(stored_payload)
         rotated = original.rotate(rotation_degrees, expand=True) if rotation_degrees else original.copy()
+        if session_id and frame_crop:
+            rotated = _crop_image(rotated, frame_crop)
         if session_id:
             measured_dt = datetime.fromisoformat(measured.replace("Z", "+00:00")).astimezone(timezone.utc)
             session_frame = f"{frame_number:06d}_{measured_dt.strftime('%Y%m%d_%H%M%S')}.webp"
