@@ -23,7 +23,7 @@
 - Whenever reporting a commit or push to the user, include the web UI version from `webapp/frontend/package.json`.
 - Coolify supplies `SOURCE_COMMIT` at runtime for the health response. The Dockerfile generates the UTC build date; do not make operators configure version, commit, or build-date variables by hand.
 - Coolify production should follow `main` and use Deploy on push so each pushed commit is deployed automatically.
-- Commit changes locally when requested. Push to `origin` only when explicitly requested by the user.
+- Commit and push completed changes to `origin/main` by default. Do not wait for a separate push request; only hold back a commit or push when the user explicitly asks you to.
 
 ## Local checks
 
