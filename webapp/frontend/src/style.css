@@ -268,3 +268,5 @@ body{font-size:14px;color:#1f2c23}
 .scrubber-controls,.analysis-scrubber-controls{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));z-index:3;margin:6px -2px;padding:8px 7px;background:color-mix(in srgb,var(--paper) 94%,transparent);border:1px solid var(--line);border-radius:10px;box-shadow:0 3px 14px #253b3024;backdrop-filter:blur(8px)}
 .scrubber-temperature{position:absolute;top:10px;left:10px;z-index:2;padding:5px 9px;border-radius:6px;background:#000b;color:#fff;font-size:12px;font-weight:600}
 .crop-image-wrap{max-width:min(100%,760px)}
+.mini-session-code.copy-code{border-color:#314c3b;border-left:3px solid #314c3b;background:#e6d58f;color:#26382d}
+@media(max-width:760px){.elaborations-page-title{flex-direction:row;align-items:center;gap:8px}.elaborations-page-title>div{flex:1;min-width:0}.elaborations-page-title h1{font-size:clamp(24px,8vw,34px);white-space:nowrap}.elaborations-page-title>.primary-button{flex:none;min-height:36px;padding:0 9px;font-size:10px;white-space:nowrap}}
